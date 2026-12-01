@@ -6,9 +6,13 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0B0D12">
   <title>گردونه شانس A1</title>
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="preload" href="../assets/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../assets/fonts/Vazirmatn-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/brand/logo-lockup.png" as="image">
   <link rel="stylesheet" href="style.css">
+  <!-- Brand layer: logo / title placement (loaded after style.css on purpose) -->
+  <link rel="stylesheet" href="brand.css">
 </head>
 <body>
   <!-- Offline icon sprite (no external files) -->
@@ -45,7 +49,10 @@
         </div>
 
         <header class="brand">
-          <h1>گردونه شانس <span class="brand-mark">A1</span></h1>
+          <!-- Full lock-up: A1 mark + EIVAN Home Appliances title -->
+          <img class="brand-lockup" src="../assets/brand/logo-lockup.png"
+               alt="ایوان — Eivan Home Appliances" width="1400" height="479" decoding="async" draggable="false">
+          <h1>گردونه شانس</h1>
           <p>قرعه‌کشی مشتریان</p>
         </header>
 
@@ -92,7 +99,10 @@
           <div class="wheel-wrap" id="wheelWrap">
             <span class="pointer" aria-hidden="true"></span>
             <canvas id="wheel" aria-label="گردونهٔ جوایز" role="img"></canvas>
-            <span class="hub" aria-hidden="true">A1</span>
+            <!-- Hub: gold A1 mark (replaces the "A1" text) -->
+            <span class="hub" aria-hidden="true">
+              <img src="../assets/brand/logo-mark-gold.png" alt="" width="720" height="524" decoding="async" draggable="false">
+            </span>
           </div>
           
           <div class="prize-reveal" id="prizeReveal" aria-hidden="true">
@@ -116,10 +126,15 @@
         <div class="hero" aria-live="polite">
           <div class="medal" aria-hidden="true">
             <span class="pointer"></span>
-            <span class="rim"><span class="core">A1</span></span>
+            <span class="rim"><span class="core">
+              <img src="../assets/brand/logo-mark-gold.png" alt="" width="720" height="524" decoding="async" draggable="false">
+            </span></span>
           </div>
           <h1 id="r-title">تبریک!</h1>
           <p id="r-sub" class="lead"></p>
+          <!-- Title only: EIVAN Home Appliances (lives in the hero column so it fits in landscape too) -->
+          <img class="result-brand" src="../assets/brand/logo-title.png"
+               alt="EIVAN Home Appliances" width="900" height="442" decoding="async" draggable="false">
         </div>
 
         <div class="stack">
@@ -156,7 +171,7 @@
     <section class="view" id="view-admin-login" data-view="admin-login" hidden>
       <div class="admin-login-wrap glass-card squircle">
         <div class="admin-icon">
-          <svg viewBox="0 0 24 24" width="44" height="44" stroke="var(--gold)" stroke-width="1.5" fill="none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="12" r="3"/></svg>
+          <img class="admin-logo" src="../assets/brand/logo-mark-gold.png" alt="A1" width="720" height="524" decoding="async" draggable="false">
         </div>
         <h2>پنل مدیریت</h2>
         <p class="sub">لطفاً وارد حساب کاربری خود شوید</p>
@@ -190,7 +205,7 @@
         
         <header class="dash-header">
           <div class="dash-title">
-            <svg viewBox="0 0 24 24" width="28" height="28" stroke="var(--gold)" stroke-width="2" fill="none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <img class="dash-logo" src="../assets/brand/logo-mark-gold.png" alt="A1" width="720" height="524" decoding="async" draggable="false">
             <h2>پنل مدیریت</h2>
           </div>
           <div class="dash-actions">
@@ -278,6 +293,10 @@
             <!-- JS will populate -->
           </div>
         </div>
+
+        <!-- Title at the end of the dashboard -->
+        <img class="dash-brand" src="../assets/brand/logo-title.png"
+             alt="EIVAN Home Appliances" width="900" height="442" decoding="async" draggable="false">
 
       </div>
     </section>
