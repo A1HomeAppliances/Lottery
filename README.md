@@ -9,9 +9,7 @@ The app targets **Android** (a Kivy shell hosting a full-screen `WebView`) and
 also runs in a browser for **desktop preview**.
 
 ---
-# NEXT UPDATE (V1.5.5): 
-
-**README.md update for new version in comming...**
+# NEXT UPDATE (Version 1.5.5)
 
 ## Architecture
 
