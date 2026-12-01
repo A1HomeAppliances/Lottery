@@ -10,6 +10,16 @@ source.exclude_dirs = bin, .buildozer, __pycache__, .git
 source.exclude_patterns = *.bak, *.log, lottery.db, *.db
 version = 1.0
 
+# --- Branding (EIVAN / A1) ---
+# Legacy launcher icon (1024x1024, gold A1 mark on #0B0D12).
+icon.filename = %(source.dir)s/assets/brand/icon.png
+# Adaptive icon (Android 8+): the mark sits inside the 66% safe zone.
+icon.adaptive_foreground.filename = %(source.dir)s/assets/brand/icon-foreground.png
+icon.adaptive_background.filename = %(source.dir)s/assets/brand/icon-background.png
+# Splash while Python starts: full lock-up on the app background colour.
+presplash.filename = %(source.dir)s/assets/brand/presplash.png
+presplash.color = #0B0D12
+
 # KivyMD / pillow / materialyoucolor / libthorvg are no longer needed: the UI is
 # HTML now, Kivy only hosts the WebView.  sqlite3 is REQUIRED on Android.
 requirements = python3, sqlite3, kivy==2.3.1, pyjnius, android
