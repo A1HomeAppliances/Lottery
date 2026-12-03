@@ -60,7 +60,7 @@ def get_users_paginated(search="", page=1, per_page=10):
     clauses, args = [], []
     if text:
         like = f"%{_escape_like(text)}%"
-        for col in ("first_name", "last_name", "username"):
+        for col in ("first_name", "last_name", "username", "purchase_section"):
             clauses.append(f"{col} LIKE ? ESCAPE '\\'")
             args.append(like)
     if digits:
@@ -81,7 +81,7 @@ def get_users_paginated(search="", page=1, per_page=10):
         rows = conn.execute(
             f"""
             SELECT factorID, first_name, last_name, phone,
-                   lottery_check, prize, played_at
+                   lottery_check, prize, played_at, purchase_section
             FROM lottery
             {where}
             ORDER BY lottery_check DESC, COALESCE(played_at, '') DESC, factorID DESC
@@ -95,17 +95,19 @@ def get_users_paginated(search="", page=1, per_page=10):
 # --------------------------------------------------------------- write ----
 
 def create_user(invoice_id, first_name, last_name, phone,
-                prize=POOCH, lottery_check=0, played_at=None):
+                prize=POOCH, lottery_check=0, played_at=None,
+                purchase_section=""):
     try:
         with closing(connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT INTO lottery (factorID, username, first_name, last_name,
-                                     phone, lottery_check, prize, played_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                     phone, lottery_check, prize, played_at,
+                                     purchase_section)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (invoice_id, f"{first_name} {last_name}", first_name, last_name,
-                 phone, lottery_check, prize, played_at),
+                 phone, lottery_check, prize, played_at, purchase_section),
             )
         return True
     except sqlite3.Error:
@@ -114,18 +116,19 @@ def create_user(invoice_id, first_name, last_name, phone,
 
 
 def edit_user(invoice_id, first_name, last_name, phone,
-              lottery_check, prize, played_at):
+              lottery_check, prize, played_at, purchase_section=""):
     try:
         with closing(connect()) as conn, conn:
             cur = conn.execute(
                 """
                 UPDATE lottery
                 SET username = ?, first_name = ?, last_name = ?, phone = ?,
-                    lottery_check = ?, prize = ?, played_at = ?
+                    lottery_check = ?, prize = ?, played_at = ?,
+                    purchase_section = ?
                 WHERE factorID = ?
                 """,
                 (f"{first_name} {last_name}", first_name, last_name, phone,
-                 lottery_check, prize, played_at, invoice_id),
+                 lottery_check, prize, played_at, purchase_section, invoice_id),
             )
         return cur.rowcount == 1
     except sqlite3.Error:

@@ -67,13 +67,19 @@
             <input id="last" name="last" type="text" autocomplete="family-name"
                    autocapitalize="words" enterkeyhint="next" maxlength="60">
           </label>
-          <label class="field">
+          <label class="field field--full">
             <span>شمارهٔ موبایل</span>
             <input id="phone" name="phone" type="tel" inputmode="tel"
                    autocomplete="tel" enterkeyhint="next" maxlength="16"
                    dir="ltr" placeholder="09123456789">
           </label>
-          <label class="field">
+          <label class="field field--full">
+            <span>بخش خرید</span>
+            <select id="purchaseSection" name="purchaseSection" required>
+              <option value="" selected disabled>بخش خرید را انتخاب کنید…</option>
+            </select>
+          </label>
+          <label class="field field--full">
             <span>شمارهٔ فاکتور</span>
             <input id="invoice" name="invoice" type="text" inputmode="numeric"
                    pattern="[0-9]*" enterkeyhint="go" maxlength="12" dir="ltr">
@@ -276,6 +282,7 @@
                 <th>نام و نام خانوادگی</th>
                 <th>شماره موبایل</th>
                 <th>شماره فاکتور</th>
+                <th>بخش خرید</th>
                 <th>جایزه</th>
                 <th>وضعیت</th>
                 <th>عملیات</th>
@@ -334,6 +341,13 @@
           <span>شمارهٔ موبایل</span>
           <input id="uf-phone" type="tel" inputmode="tel" dir="ltr" maxlength="16"
                  placeholder="09123456789" required>
+        </label>
+
+        <label class="field">
+          <span>بخش خرید</span>
+          <select id="uf-section">
+            <option value="">بدون بخش</option>
+          </select>
         </label>
 
         <label class="field">

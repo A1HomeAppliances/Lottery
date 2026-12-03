@@ -15,6 +15,7 @@ class LotteryDatabase:
         "last_name": "TEXT",
         "phone": "TEXT",
         "played_at": "TEXT",
+        "purchase_section": "TEXT NOT NULL DEFAULT ''",
     }
 
     SCHEMA = """
@@ -27,6 +28,7 @@ class LotteryDatabase:
             lottery_check INTEGER NOT NULL DEFAULT 0,
             prize TEXT NOT NULL DEFAULT '%s',
             played_at TEXT,
+            purchase_section TEXT NOT NULL DEFAULT ''
         )
     """ % POOCH
 
@@ -101,11 +103,12 @@ class LotteryDatabase:
                 """
                 INSERT INTO lottery_new
                     (factorID, username, first_name, last_name, phone,
-                     lottery_check, prize, played_at)
+                     lottery_check, prize, played_at, purchase_section)
                 SELECT factorID, username, first_name, last_name, phone,
                        COALESCE(lottery_check, 0),
                        COALESCE(prize, ?),
-                       played_at
+                       played_at,
+                       COALESCE(purchase_section, '')
                 FROM lottery
                 """,
                 (POOCH,),
@@ -117,14 +120,15 @@ class LotteryDatabase:
         return self.connection.execute(
             """
             SELECT factorID, username, first_name, last_name,
-                   phone, lottery_check, prize
+                   phone, lottery_check, prize, purchase_section
             FROM lottery
             WHERE factorID = ?
             """,
             (factor_id,),
         ).fetchone()
 
-    def register_invoice(self, first_name, last_name, phone, factor_id):
+    def register_invoice(self, first_name, last_name, phone, factor_id,
+                         purchase_section=""):
         row = self.get_invoice(factor_id)
         full_name = f"{first_name} {last_name}"
 
@@ -133,23 +137,32 @@ class LotteryDatabase:
                 """
                 INSERT INTO lottery
                     (factorID, username, first_name, last_name,
-                     phone, lottery_check, prize)
-                VALUES (?, ?, ?, ?, ?, 0, ?)
+                     phone, lottery_check, prize, purchase_section)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?)
                 """,
-                (factor_id, full_name, first_name, last_name, phone, POOCH),
+                (factor_id, full_name, first_name, last_name, phone,
+                 POOCH, purchase_section),
             )
         elif not row["phone"]:
             self.connection.execute(
                 """
                 UPDATE lottery
-                SET username = ?, first_name = ?, last_name = ?, phone = ?
+                SET username = ?, first_name = ?, last_name = ?, phone = ?,
+                    purchase_section = ?
                 WHERE factorID = ?
                 """,
-                (full_name, first_name, last_name, phone, factor_id),
+                (full_name, first_name, last_name, phone,
+                 purchase_section, factor_id),
             )
         elif row["phone"] != phone:
             raise ValueError(
                 "این شمارهٔ فاکتور قبلاً برای مشتری دیگری ثبت شده است."
+            )
+        elif not row["lottery_check"]:
+            # Re-entering before the spin lets the customer correct the section.
+            self.connection.execute(
+                "UPDATE lottery SET purchase_section = ? WHERE factorID = ?",
+                (purchase_section, factor_id),
             )
 
         self.connection.commit()

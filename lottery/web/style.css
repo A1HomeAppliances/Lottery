@@ -183,8 +183,7 @@ h1, h2 {
   gap: clamp(8px, 1.5vh, 14px) clamp(8px, 2vw, 12px);
   padding: clamp(14px, 2.5vh, 22px) clamp(14px, 3vw, 20px);
 }
-.form > .field:nth-child(3),
-.form > .field:nth-child(4),
+.form > .field--full,
 .form > #error,
 .form > #submit { grid-column: 1 / -1; }
 
