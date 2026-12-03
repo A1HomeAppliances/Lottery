@@ -26,7 +26,7 @@ class LotteryDatabase:
             phone TEXT,
             lottery_check INTEGER NOT NULL DEFAULT 0,
             prize TEXT NOT NULL DEFAULT '%s',
-            played_at TEXT
+            played_at TEXT,
         )
     """ % POOCH
 
