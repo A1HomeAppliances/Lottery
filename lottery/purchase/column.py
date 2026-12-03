@@ -10,3 +10,6 @@ createColumn = '''
 
 conn = sqlite3.connect('lottery.db')
 cursor = conn.cursor()
+
+Query(createColumn)
+conn.commit()
