@@ -18,6 +18,7 @@ from core.database import LotteryDatabase
 from core.utils import digits_only, normalize_phone
 from core.wheel import DEFAULT_POOCH_COLORS, build_arrangement
 from dbmanagement import dbconnect, queries
+from purchase.column import SECTIONS as PURCHASE_SECTIONS
 
 log = logging.getLogger("a1.backend")
 _rng = random.SystemRandom()
@@ -113,6 +114,7 @@ class Backend:
             "pooch": POOCH,
             "prizeColors": cache["prize_colors"],
             "poochColors": cache["pooch_colors"],
+            "purchaseSections": list(PURCHASE_SECTIONS),
         }
 
     def rpc_register(self, p):
@@ -124,9 +126,13 @@ class Backend:
         if err:
             return err
 
+        section, err = self._validate_purchase_section(p)
+        if err:
+            return err
+
         try:
             row = self.db.register_invoice(
-                data["first"], data["last"], data["phone"], invoice
+                data["first"], data["last"], data["phone"], invoice, section
             )
         except ValueError as exc:
             return _fail(str(exc))
@@ -136,7 +142,12 @@ class Backend:
                 f"این فاکتور قبلاً استفاده شده است (نتیجه: {row['prize'] or POOCH}). "
                 "شمارهٔ فاکتور جدیدی وارد کنید."
             )
-        return {"ok": True, "name": f"{data['first']} {data['last']}", "invoice": invoice}
+        return {
+            "ok": True,
+            "name": f"{data['first']} {data['last']}",
+            "invoice": invoice,
+            "purchase_section": section,
+        }
 
     def rpc_spin(self, p):
         invoice = int(digits_only(p.get("invoice", "")) or 0)
@@ -214,6 +225,16 @@ class Backend:
             return None, _fail("شمارهٔ موبایل نامعتبر است (نمونه: 09123456789).")
 
         return {"first": first, "last": last, "phone": phone}, None
+
+    def _validate_purchase_section(self, p, required=True):
+        section = " ".join(str(p.get("purchase_section", "")).split())
+        if not section:
+            if required:
+                return None, _fail("لطفاً بخش خرید را انتخاب کنید.")
+            return "", None
+        if section not in PURCHASE_SECTIONS:
+            return None, _fail("بخش خرید انتخاب‌شده معتبر نیست.")
+        return section, None
 
     def _validate_status_prize(self, p, existing_played_at=None, existing_prize=None):
         prize = str(p.get("prize", POOCH))
@@ -360,12 +381,17 @@ class Backend:
         if err:
             return err
 
+        section, err = self._validate_purchase_section(p, required=False)
+        if err:
+            return err
+
         ok = queries.create_user(
             invoice,
             data["first"], data["last"], data["phone"],
             prize=status["prize"],
             lottery_check=status["played"],
             played_at=status["played_at"],
+            purchase_section=section,
         )
         if not ok:
             return _fail("ثبت کاربر ممکن نشد. احتمالاً شمارهٔ فاکتور تکراری است.")
@@ -395,10 +421,22 @@ class Backend:
         if err:
             return err
 
+        section = p.get("purchase_section")
+        if section is None:
+            section = existing["purchase_section"] or ""
+            if section and section not in PURCHASE_SECTIONS:
+                section = ""  # clear a stale/invalid stored value
+        section, err = self._validate_purchase_section(
+            {"purchase_section": section}, required=False
+        )
+        if err:
+            return err
+
         ok = queries.edit_user(
             invoice,
             data["first"], data["last"], data["phone"],
             status["played"], status["prize"], status["played_at"],
+            purchase_section=section,
         )
         if not ok:
             return _fail("ویرایش کاربر ممکن نشد.")

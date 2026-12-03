@@ -110,6 +110,27 @@
   /* =====================  login  ===================== */
   var form = $("#form"), errorEl = $("#error"), submitBtn = $("#submit");
 
+  function populateSectionOptions(select, current, allowEmpty) {
+    if (!select) return;
+    var sections = (state.cfg && state.cfg.purchaseSections) || [];
+    select.innerHTML = "";
+
+    var placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = allowEmpty ? "بدون بخش" : "بخش خرید را انتخاب کنید…";
+    if (!allowEmpty) placeholder.disabled = true;
+    select.appendChild(placeholder);
+
+    sections.forEach(function (section) {
+      var opt = document.createElement("option");
+      opt.value = section;
+      opt.textContent = section;
+      select.appendChild(opt);
+    });
+
+    select.value = (current && sections.indexOf(current) !== -1) ? current : "";
+  }
+
   $("#phone").addEventListener("input", function (e) {
     e.target.value = toAsciiDigits(e.target.value).replace(/[^\d+]/g, "");
   });
@@ -131,12 +152,20 @@
     e.preventDefault();
     if (submitBtn.disabled) return;
     setError("");
+
+    var section = $("#purchaseSection").value;
+    if (!section) {
+      setError("لطفاً بخش خرید را انتخاب کنید.");
+      return;
+    }
+
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     submitBtn.disabled = true;
 
     call("register", {
       first: $("#first").value, last: $("#last").value,
-      phone: $("#phone").value, invoice: $("#invoice").value
+      phone: $("#phone").value, invoice: $("#invoice").value,
+      purchase_section: section
     }).then(function (r) {
       if (!r.ok) { setError(r.error); return null; }
       state.name = r.name; state.invoice = r.invoice;
@@ -287,7 +316,7 @@
     if (!users.length) {
       var empty = el("tr");
       var c = el("td", "empty-cell", "موردی یافت نشد.");
-      c.colSpan = 7;
+      c.colSpan = 8;
       empty.appendChild(c);
       tbody.appendChild(empty);
       return;
@@ -302,6 +331,7 @@
 
       var ph = el("td", "", u.phone || "-"); ph.dir = "ltr"; row.appendChild(ph);
       row.appendChild(el("td", "", String(u.factorID)));
+      row.appendChild(el("td", "", u.purchase_section || "-"));
       row.appendChild(el("td", "", won ? u.prize : "-"));
 
       var st = el("td");
@@ -442,6 +472,12 @@
       $("#uf-last").value = isEdit ? (editingUser.last_name || "") : "";
       $("#uf-phone").value = isEdit ? (editingUser.phone || "") : "";
 
+      populateSectionOptions(
+        $("#uf-section"),
+        isEdit ? (editingUser.purchase_section || "") : "",
+        true
+      );
+
       $("#uf-played").value = isEdit ? String(editingUser.lottery_check) : "0";
 
       populatePrizeOptions(isEdit ? editingUser.prize : null);
@@ -509,6 +545,7 @@
       first: $("#uf-first").value,
       last: $("#uf-last").value,
       phone: $("#uf-phone").value,
+      purchase_section: $("#uf-section").value,
       played: played,
       prize: played === 1 ? $("#uf-prize").value : state.cfg.pooch
     };
@@ -1151,7 +1188,9 @@
     else call("exit");
   };
 
-  ensureConfig(true);
+  ensureConfig(true).then(function (ok) {
+    if (ok) populateSectionOptions($("#purchaseSection"), "", false);
+  });
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () {
