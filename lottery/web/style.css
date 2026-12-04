@@ -1174,3 +1174,38 @@ dialog.dialog-card::backdrop {
   .btn { transition: none; }
   .prize-reveal-inner { transition: none; transform: none; }
 }
+
+
+/* ---------- Admin: wheel layout editor ---------- */
+.layout-canvas-wrap {
+  display: grid;
+  place-items: center;
+  margin: 10px 0 4px;
+  min-width: 0;
+}
+#layoutCanvas {
+  max-width: 100%;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+#layoutCanvas:active { cursor: grabbing; }
+.layout-status {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: .85rem;
+  color: var(--muted);
+  line-height: 1.8;
+}
+.layout-status.dirty { color: var(--gold-light); }
+.layout-status .warn { display: block; color: var(--red); }
+.layout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.layout-actions .btn { flex: 1 1 120px; width: auto; }
