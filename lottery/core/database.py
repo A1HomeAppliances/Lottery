@@ -45,8 +45,14 @@ class LotteryDatabase:
     """
 
     def __init__(self, database_path):
-        self.connection = sqlite3.connect(str(database_path), check_same_thread=False)
+        self.connection = sqlite3.connect(
+            str(database_path), check_same_thread=False, timeout=10
+        )
         self.connection.row_factory = sqlite3.Row
+        # WAL lets the admin queries (separate connections) and this one
+        # read/write at the same time without "database is locked".
+        self.connection.execute("PRAGMA journal_mode=WAL")
+        self.connection.execute("PRAGMA busy_timeout=10000")
 
         self.connection.execute(self.SCHEMA.format(name="lottery"))
         self._add_missing_columns()
@@ -132,53 +138,56 @@ class LotteryDatabase:
         row = self.get_invoice(factor_id)
         full_name = f"{first_name} {last_name}"
 
-        if row is None:
-            self.connection.execute(
-                """
-                INSERT INTO lottery
-                    (factorID, username, first_name, last_name,
-                     phone, lottery_check, prize, purchase_section)
-                VALUES (?, ?, ?, ?, ?, 0, ?, ?)
-                """,
-                (factor_id, full_name, first_name, last_name, phone,
-                 POOCH, purchase_section),
-            )
-        elif not row["phone"]:
-            self.connection.execute(
-                """
-                UPDATE lottery
-                SET username = ?, first_name = ?, last_name = ?, phone = ?,
-                    purchase_section = ?
-                WHERE factorID = ?
-                """,
-                (full_name, first_name, last_name, phone,
-                 purchase_section, factor_id),
-            )
-        elif row["phone"] != phone:
+        if row is not None and row["phone"] and row["phone"] != phone:
             raise ValueError(
                 "این شمارهٔ فاکتور قبلاً برای مشتری دیگری ثبت شده است."
             )
-        elif not row["lottery_check"]:
-            # Re-entering before the spin lets the customer correct the section.
-            self.connection.execute(
-                "UPDATE lottery SET purchase_section = ? WHERE factorID = ?",
-                (purchase_section, factor_id),
-            )
 
-        self.connection.commit()
+        # `with connection` commits on success and ROLLS BACK on any error,
+        # so a failed write can never leave the database locked.
+        with self.connection:
+            if row is None:
+                self.connection.execute(
+                    """
+                    INSERT INTO lottery
+                        (factorID, username, first_name, last_name,
+                         phone, lottery_check, prize, purchase_section)
+                    VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                    """,
+                    (factor_id, full_name, first_name, last_name, phone,
+                     POOCH, purchase_section),
+                )
+            elif not row["phone"]:
+                self.connection.execute(
+                    """
+                    UPDATE lottery
+                    SET username = ?, first_name = ?, last_name = ?, phone = ?,
+                        purchase_section = ?
+                    WHERE factorID = ?
+                    """,
+                    (full_name, first_name, last_name, phone,
+                     purchase_section, factor_id),
+                )
+            elif not row["lottery_check"]:
+                # Re-entering before the spin lets the customer correct the section.
+                self.connection.execute(
+                    "UPDATE lottery SET purchase_section = ? WHERE factorID = ?",
+                    (purchase_section, factor_id),
+                )
+
         return self.get_invoice(factor_id)
 
     def mark_as_played(self, factor_id, prize):
-        cursor = self.connection.execute(
-            """
-            UPDATE lottery
-            SET prize = ?, lottery_check = 1,
-                played_at = datetime('now', 'localtime')
-            WHERE factorID = ? AND lottery_check = 0
-            """,
-            (prize, factor_id),
-        )
-        self.connection.commit()
+        with self.connection:
+            cursor = self.connection.execute(
+                """
+                UPDATE lottery
+                SET prize = ?, lottery_check = 1,
+                    played_at = datetime('now', 'localtime')
+                WHERE factorID = ? AND lottery_check = 0
+                """,
+                (prize, factor_id),
+            )
         return cursor.rowcount == 1
 
     # --- Admin Methods ---
@@ -190,12 +199,12 @@ class LotteryDatabase:
         return row["value"] if row else None
 
     def set_admin_config(self, key, value):
-        self.connection.execute(
-            "INSERT INTO admin_config (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
-        self.connection.commit()
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO admin_config (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
 
     # --- Wheel Items Methods ---
 
@@ -231,12 +240,12 @@ class LotteryDatabase:
         max_order = self.connection.execute(
             "SELECT COALESCE(MAX(sort_order), 0) FROM wheel_items"
         ).fetchone()[0]
-        cur = self.connection.execute(
-            """INSERT INTO wheel_items (name, count, color, is_pooch, sort_order)
-               VALUES (?, ?, ?, 0, ?)""",
-            (name, count, color, max_order + 1),
-        )
-        self.connection.commit()
+        with self.connection:
+            cur = self.connection.execute(
+                """INSERT INTO wheel_items (name, count, color, is_pooch, sort_order)
+                   VALUES (?, ?, ?, 0, ?)""",
+                (name, count, color, max_order + 1),
+            )
         return cur.lastrowid
 
     def update_wheel_item(self, item_id, *, name=None, count=None,
@@ -253,18 +262,18 @@ class LotteryDatabase:
         if not fields:
             return True
         values.append(item_id)
-        cur = self.connection.execute(
-            f"UPDATE wheel_items SET {', '.join(fields)} WHERE id = ?", values
-        )
-        self.connection.commit()
+        with self.connection:
+            cur = self.connection.execute(
+                f"UPDATE wheel_items SET {', '.join(fields)} WHERE id = ?", values
+            )
         return cur.rowcount == 1
 
     def delete_wheel_item(self, item_id):
         """Delete a wheel item — the pooch row is protected."""
-        cur = self.connection.execute(
-            "DELETE FROM wheel_items WHERE id = ? AND is_pooch = 0", (item_id,)
-        )
-        self.connection.commit()
+        with self.connection:
+            cur = self.connection.execute(
+                "DELETE FROM wheel_items WHERE id = ? AND is_pooch = 0", (item_id,)
+            )
         return cur.rowcount == 1
 
     def close(self):
