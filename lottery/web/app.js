@@ -581,6 +581,7 @@
       }
       state.wheelItems = r.items;
       renderWheelItems();
+      setLayoutFromServer(r);
     });
   }
 
@@ -752,6 +753,400 @@
       $("#wf-error").textContent = "مشکلی پیش آمد. دوباره تلاش کنید.";
     });
   });
+
+
+  /* =====================  Admin — Wheel layout editor  =====================
+     A live preview of the wheel under the prize list. Drag one sector onto
+     another (or tap one, then tap the other) to swap them. "Save" stores the
+     order; the customer wheel uses exactly that order. */
+  var layoutEd = {
+    server: [], draft: [], colors: {}, poochColors: [], pooch: "",
+    selected: null, dragFrom: null, dragging: false, hover: null,
+    pt: null, startPt: null,
+    canvas: null, wrap: null, statusEl: null,
+    saveBtn: null, shuffleBtn: null, revertBtn: null,
+    size: 0, R: 0, built: false
+  };
+
+  function buildLayoutCard() {
+    if (layoutEd.built) return;
+    var anchor = $("#wheelItemList");
+    if (!anchor) return;
+    var host = anchor.closest(".wheel-config-card") || anchor.closest(".card") || anchor.parentNode;
+
+    var card = el("section", "card wheel-config-card");
+    card.id = "layoutCard";
+
+    var head = el("div", "card-header-row");
+    head.appendChild(el("h3", "", "چیدمان گردونه"));
+    card.appendChild(head);
+
+    card.appendChild(el("p", "wheel-hint",
+      "یک جایزه را با انگشت بگیرید و روی جایگاه دیگر رها کنید تا جایشان عوض شود " +
+      "(یا یک‌بار روی اولی و یک‌بار روی دومی بزنید). مشتری‌ها گردونه را دقیقاً با همین ترتیب می‌بینند."));
+
+    var wrapEl = el("div", "layout-canvas-wrap");
+    var canvas = document.createElement("canvas");
+    canvas.id = "layoutCanvas";
+    wrapEl.appendChild(canvas);
+    card.appendChild(wrapEl);
+
+    var statusEl = el("p", "layout-status");
+    card.appendChild(statusEl);
+
+    var actions = el("div", "layout-actions");
+    var saveBtn = el("button", "btn", "ذخیره چیدمان");
+    saveBtn.type = "button";
+    var shuffleBtn = el("button", "btn ghost", "چیدمان تصادفی");
+    shuffleBtn.type = "button";
+    var revertBtn = el("button", "btn ghost", "بازگردانی");
+    revertBtn.type = "button";
+    actions.appendChild(saveBtn);
+    actions.appendChild(shuffleBtn);
+    actions.appendChild(revertBtn);
+    card.appendChild(actions);
+
+    host.parentNode.insertBefore(card, host.nextSibling);
+
+    layoutEd.canvas = canvas; layoutEd.wrap = wrapEl; layoutEd.statusEl = statusEl;
+    layoutEd.saveBtn = saveBtn; layoutEd.shuffleBtn = shuffleBtn; layoutEd.revertBtn = revertBtn;
+    layoutEd.built = true;
+
+    saveBtn.addEventListener("click", saveLayout);
+    shuffleBtn.addEventListener("click", shuffleLayout);
+    revertBtn.addEventListener("click", function () {
+      layoutEd.draft = layoutEd.server.slice();
+      layoutEd.selected = null;
+      refreshLayoutUI();
+    });
+
+    bindLayoutPointer(canvas);
+    if (window.ResizeObserver) new ResizeObserver(drawLayout).observe(wrapEl);
+    window.addEventListener("resize", drawLayout);
+  }
+
+  function setLayoutFromServer(r) {
+    buildLayoutCard();
+    if (!layoutEd.built) return;
+    layoutEd.server = (r.layout || []).slice();
+    layoutEd.draft = layoutEd.server.slice();
+    layoutEd.colors = r.prizeColors || {};
+    layoutEd.poochColors = r.poochColors || ["#262B40", "#1E2336"];
+    layoutEd.pooch = r.pooch || "";
+    layoutEd.selected = null;
+    layoutEd.dragFrom = null; layoutEd.dragging = false; layoutEd.hover = null;
+    refreshLayoutUI();
+  }
+
+  function layoutIsDirty() {
+    return JSON.stringify(layoutEd.draft) !== JSON.stringify(layoutEd.server);
+  }
+
+  function layoutConflicts() {
+    var g = layoutEd.draft, n = g.length, bad = {}, pairs = 0;
+    if (n < 2) return { set: bad, pairs: 0 };
+    for (var i = 0; i < n; i++) {
+      var j = (i + 1) % n;
+      if (g[i] === g[j]) { bad[i] = true; bad[j] = true; pairs++; }
+    }
+    return { set: bad, pairs: pairs };
+  }
+
+  function refreshLayoutUI() {
+    var dirty = layoutIsDirty();
+    var conf = layoutConflicts();
+    var st = layoutEd.statusEl;
+    if (st) {
+      st.innerHTML = "";
+      st.className = "layout-status" + (dirty ? " dirty" : "");
+      st.appendChild(document.createTextNode(
+        dirty ? "تغییرات هنوز ذخیره نشده است." : "چیدمان ذخیره‌شده."
+      ));
+      if (conf.pairs) {
+        st.appendChild(el("span", "warn",
+          fa(conf.pairs) + " جفت جایزهٔ یکسان کنار هم قرار دارند (با رنگ قرمز مشخص شده‌اند)."));
+      }
+    }
+    if (layoutEd.saveBtn) layoutEd.saveBtn.disabled = !dirty;
+    if (layoutEd.revertBtn) layoutEd.revertBtn.disabled = !dirty;
+    drawLayout();
+  }
+
+  function layoutSectorColor(i) {
+    var name = layoutEd.draft[i];
+    if (name === layoutEd.pooch) return layoutEd.poochColors[(i >> 1) % 2] || "#262B40";
+    return layoutEd.colors[name] || "#888888";
+  }
+
+  function drawLayout() {
+    var c = layoutEd.canvas;
+    if (!c || !layoutEd.wrap) return;
+    var size = Math.floor(Math.min(layoutEd.wrap.clientWidth || 0, 440));
+    if (size < 120) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    c.style.width = size + "px"; c.style.height = size + "px";
+    c.width = c.height = Math.round(size * dpr);
+    var ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    var g = layoutEd.draft, n = g.length;
+    var cx = size / 2, cy = size / 2 + 6;
+    var R = size / 2 - 14;
+    layoutEd.size = size; layoutEd.R = R; layoutEd.cy = cy;
+
+    if (!n) {
+      ctx.fillStyle = "#9298A8";
+      ctx.font = "700 14px " + CANVAS_FONT;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("هنوز جایزه‌ای روی گردونه نیست.", cx, cy);
+      return;
+    }
+
+    var step = Math.PI * 2 / n, top = -Math.PI / 2, i;
+    var conf = layoutConflicts().set;
+
+    // gold rim
+    ctx.fillStyle = "#C99A42";
+    ctx.beginPath(); ctx.arc(cx, cy, R + 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#0A0C11";
+    ctx.beginPath(); ctx.arc(cx, cy, R + 2, 0, Math.PI * 2); ctx.fill();
+
+    // sectors
+    for (i = 0; i < n; i++) {
+      var base = layoutSectorColor(i);
+      ctx.globalAlpha = (layoutEd.dragging && layoutEd.dragFrom === i) ? 0.35 : 1;
+      ctx.fillStyle = base;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, R, top + i * step, top + (i + 1) * step);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // dividers
+    ctx.strokeStyle = "rgba(255,255,255,.14)";
+    ctx.lineWidth = 1;
+    for (i = 0; i < n; i++) {
+      var a = top + i * step;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a));
+      ctx.stroke();
+    }
+
+    // labels
+    var fs = Math.max(8, Math.min(14, R * 0.075));
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (i = 0; i < n; i++) {
+      var mid = top + (i + 0.5) * step, col = layoutSectorColor(i);
+      ctx.save();
+      ctx.translate(cx + R * 0.64 * Math.cos(mid), cy + R * 0.64 * Math.sin(mid));
+      ctx.rotate(mid + (Math.cos(mid) < 0 ? Math.PI : 0));
+      ctx.fillStyle = labelColor(col);
+      ctx.globalAlpha = (layoutEd.dragging && layoutEd.dragFrom === i) ? 0.35 : 1;
+      var f = fs;
+      ctx.font = "700 " + f + "px " + CANVAS_FONT;
+      var maxW = R * 0.58, tw = ctx.measureText(g[i]).width;
+      if (tw > maxW) { f = Math.max(7, fs * maxW / tw); ctx.font = "700 " + f + "px " + CANVAS_FONT; }
+      ctx.fillText(g[i], 0, 0);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+
+    // outlines helper
+    function outline(idx, color, width) {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, R - width / 2, top + idx * step, top + (idx + 1) * step);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    for (i = 0; i < n; i++) if (conf[i]) outline(i, "#E66C70", 2.5);
+    if (layoutEd.selected !== null && layoutEd.selected < n) outline(layoutEd.selected, "#F4D18A", 3.5);
+    if (layoutEd.dragging && layoutEd.hover !== null && layoutEd.hover !== layoutEd.dragFrom) {
+      outline(layoutEd.hover, "#FFFFFF", 3.5);
+    }
+
+    // hub
+    ctx.fillStyle = "#0E1118";
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.13, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#C99A42"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.13, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#F4D18A";
+    ctx.font = "700 " + Math.max(10, R * 0.09) + "px " + CANVAS_FONT;
+    ctx.fillText(fa(n), cx, cy);
+
+    // pointer marker at the top (where the real pointer sits)
+    ctx.fillStyle = "#E66C70";
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, cy - R - 12);
+    ctx.lineTo(cx + 9, cy - R - 12);
+    ctx.lineTo(cx, cy - R + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // ghost under the finger while dragging
+    if (layoutEd.dragging && layoutEd.pt && layoutEd.dragFrom !== null) {
+      var name = g[layoutEd.dragFrom], gc = layoutSectorColor(layoutEd.dragFrom);
+      ctx.font = "700 13px " + CANVAS_FONT;
+      var w = Math.max(54, ctx.measureText(name).width + 22), h = 30;
+      var gx = Math.max(w / 2 + 2, Math.min(size - w / 2 - 2, layoutEd.pt.x));
+      var gy = Math.max(h / 2 + 2, Math.min(size - h / 2 - 2, layoutEd.pt.y - 34));
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 10;
+      ctx.fillStyle = gc;
+      ctx.beginPath();
+      var x0 = gx - w / 2, y0 = gy - h / 2, rr = 15;
+      ctx.moveTo(x0 + rr, y0);
+      ctx.lineTo(x0 + w - rr, y0); ctx.arc(x0 + w - rr, y0 + rr, rr, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(x0 + rr, y0 + h); ctx.arc(x0 + rr, y0 + rr, rr, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "#F4D18A"; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = labelColor(gc);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(name, gx, gy);
+    }
+  }
+
+  function layoutHit(pt) {
+    var n = layoutEd.draft.length;
+    if (!n || !layoutEd.R) return null;
+    var cx = layoutEd.size / 2, cy = layoutEd.cy;
+    var dx = pt.x - cx, dy = pt.y - cy;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > layoutEd.R + 4 || dist < layoutEd.R * 0.13) return null;
+    var ang = Math.atan2(dy, dx) + Math.PI / 2;
+    ang = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    var idx = Math.floor(ang / (Math.PI * 2 / n));
+    return Math.min(n - 1, idx);
+  }
+
+  function swapSectors(a, b) {
+    var g = layoutEd.draft, t = g[a];
+    g[a] = g[b]; g[b] = t;
+  }
+
+  function layoutPointFrom(clientX, clientY) {
+    var rect = layoutEd.canvas.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }
+
+  function layoutDown(pt) {
+    var idx = layoutHit(pt);
+    if (idx === null) return false;
+    layoutEd.dragFrom = idx;
+    layoutEd.startPt = pt; layoutEd.pt = pt;
+    layoutEd.dragging = false; layoutEd.hover = idx;
+    return true;
+  }
+  function layoutMove(pt) {
+    if (layoutEd.dragFrom === null) return;
+    layoutEd.pt = pt;
+    if (!layoutEd.dragging) {
+      var dx = pt.x - layoutEd.startPt.x, dy = pt.y - layoutEd.startPt.y;
+      if (Math.sqrt(dx * dx + dy * dy) > 8) layoutEd.dragging = true;
+    }
+    if (layoutEd.dragging) {
+      layoutEd.hover = layoutHit(pt);
+      drawLayout();
+    }
+  }
+  function layoutUp(pt) {
+    var from = layoutEd.dragFrom;
+    if (from === null) return;
+    var wasDragging = layoutEd.dragging;
+    var target = layoutHit(pt || layoutEd.pt);
+    layoutEd.dragFrom = null; layoutEd.dragging = false; layoutEd.hover = null;
+    if (wasDragging) {
+      if (target !== null && target !== from) swapSectors(from, target);
+      layoutEd.selected = null;
+    } else if (layoutEd.selected === null) {
+      layoutEd.selected = from;
+    } else if (layoutEd.selected === from) {
+      layoutEd.selected = null;
+    } else {
+      swapSectors(layoutEd.selected, from);
+      layoutEd.selected = null;
+    }
+    refreshLayoutUI();
+  }
+  function layoutCancel() {
+    layoutEd.dragFrom = null; layoutEd.dragging = false; layoutEd.hover = null;
+    drawLayout();
+  }
+
+  // Touch + mouse (no Pointer Events: old Android WebViews may not have them).
+  function bindLayoutPointer(canvas) {
+    canvas.addEventListener("touchstart", function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      var t = e.touches[0];
+      if (layoutDown(layoutPointFrom(t.clientX, t.clientY))) e.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener("touchmove", function (e) {
+      if (layoutEd.dragFrom === null) return;
+      e.preventDefault();
+      var t = e.touches[0];
+      layoutMove(layoutPointFrom(t.clientX, t.clientY));
+    }, { passive: false });
+    canvas.addEventListener("touchend", function (e) {
+      if (layoutEd.dragFrom === null) return;
+      e.preventDefault();
+      var t = e.changedTouches[0];
+      layoutUp(layoutPointFrom(t.clientX, t.clientY));
+    }, { passive: false });
+    canvas.addEventListener("touchcancel", layoutCancel);
+
+    canvas.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      if (!layoutDown(layoutPointFrom(e.clientX, e.clientY))) return;
+      e.preventDefault();
+      function move(ev) { layoutMove(layoutPointFrom(ev.clientX, ev.clientY)); }
+      function up(ev) {
+        document.removeEventListener("mousemove", move);
+        document.removeEventListener("mouseup", up);
+        layoutUp(layoutPointFrom(ev.clientX, ev.clientY));
+      }
+      document.addEventListener("mousemove", move);
+      document.addEventListener("mouseup", up);
+    });
+  }
+
+  function saveLayout() {
+    var btn = layoutEd.saveBtn;
+    if (!layoutIsDirty() || btn.disabled) return;
+    btn.disabled = true;
+    call("admin_save_layout", {
+      token: state.adminToken, layout: layoutEd.draft
+    }).then(function (r) {
+      if (!r.ok) {
+        btn.disabled = false;
+        if (!handleAuthFailure(r)) toast(r.error || "ذخیره نشد.");
+        return;
+      }
+      toast(r.duplicates
+        ? "چیدمان ذخیره شد. توجه: چند جایزهٔ یکسان کنار هم هستند."
+        : "چیدمان ذخیره شد.");
+      refreshAfterWheelChange();
+    });
+  }
+
+  function shuffleLayout() {
+    if (layoutEd.shuffleBtn.disabled) return;
+    layoutEd.shuffleBtn.disabled = true;
+    call("admin_shuffle_wheel", { token: state.adminToken }).then(function (r) {
+      layoutEd.shuffleBtn.disabled = false;
+      if (!r.ok) {
+        if (!handleAuthFailure(r)) toast(r.error || "انجام نشد.");
+        return;
+      }
+      toast("چیدمان تصادفی جدید ساخته شد.");
+      refreshAfterWheelChange();
+    });
+  }
 
   /* =====================  Generic Confirm  ===================== */
   var pendingConfirm = null;
