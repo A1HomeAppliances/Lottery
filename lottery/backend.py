@@ -10,8 +10,10 @@ import re
 import sqlite3
 import threading
 import hashlib
+import json
 import secrets
 import time
+from collections import Counter
 
 from core.config import POOCH
 from core.database import LotteryDatabase
@@ -24,6 +26,9 @@ log = logging.getLogger("a1.backend")
 _rng = random.SystemRandom()
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+# admin_config key that stores the wheel order chosen in the admin panel.
+LAYOUT_KEY = "wheel_layout"
 
 
 def _fail(message):
@@ -77,16 +82,80 @@ class Backend:
 
     # ---- Wheel cache ----------------------------------------------------
 
-    def _reload_wheel_cache(self):
-        items = self.db.get_wheel_items()
+    # ---- Wheel layout (order of the sectors) ----------------------------
 
-        gifts = build_arrangement(items)
-        if gifts is None:
-            log.warning("Wheel arrangement infeasible; falling back to naive order.")
-            gifts = []
-            for item in items:
-                if item["count"] > 0:
-                    gifts.extend([item["name"]] * item["count"])
+    def _load_layout(self):
+        raw = self.db.get_admin_config(LAYOUT_KEY)
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(data, list):
+            return None
+        return [str(x) for x in data]
+
+    def _save_layout(self, gifts):
+        self.db.set_admin_config(
+            LAYOUT_KEY, json.dumps(gifts, ensure_ascii=False)
+        )
+
+    def _rename_in_layout(self, old, new):
+        layout = self._load_layout()
+        if layout:
+            self._save_layout([new if n == old else n for n in layout])
+
+    @staticmethod
+    def _insert_spread(seq, name):
+        """Insert `name` into the circular list, preferring a spot where
+        neither neighbour is the same prize."""
+        n = len(seq)
+        if n == 0:
+            return [name]
+        good = [i for i in range(n) if seq[i - 1] != name and seq[i] != name]
+        i = _rng.choice(good) if good else _rng.randrange(n + 1)
+        return seq[:i] + [name] + seq[i:]
+
+    @classmethod
+    def _reconcile_layout(cls, saved, counts):
+        """Make a saved order match the current prize counts: surplus
+        sectors are dropped, missing ones are spread into free spots."""
+        used = Counter()
+        out = []
+        for name in saved:
+            if used[name] < counts.get(name, 0):
+                out.append(name)
+                used[name] += 1
+        for name, count in counts.items():
+            for _ in range(count - used[name]):
+                out = cls._insert_spread(out, name)
+        return out
+
+    @staticmethod
+    def _count_adjacent_duplicates(gifts):
+        n = len(gifts)
+        if n < 2:
+            return 0
+        return sum(1 for i in range(n) if gifts[i] == gifts[(i + 1) % n])
+
+    def _reload_wheel_cache(self, reshuffle=False):
+        items = self.db.get_wheel_items()
+        counts = {i["name"]: i["count"] for i in items if i["count"] > 0}
+
+        saved = None if reshuffle else self._load_layout()
+        if saved is not None and counts:
+            gifts = self._reconcile_layout(saved, counts)
+        else:
+            gifts = build_arrangement(items)
+            if gifts is None:
+                log.warning("Wheel arrangement infeasible; using naive order.")
+                gifts = []
+                for item in items:
+                    if item["count"] > 0:
+                        gifts.extend([item["name"]] * item["count"])
+        # Persist so the wheel keeps the same order across restarts.
+        self._save_layout(gifts)
 
         prize_colors = {
             i["name"]: i["color"]
@@ -469,7 +538,45 @@ class Backend:
     def rpc_admin_list_wheel(self, p):
         if not self._check_auth(p):
             return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
-        return {"ok": True, "items": self._wheel_cache["items"], "pooch": POOCH}
+        cache = self._wheel_cache
+        return {
+            "ok": True,
+            "items": cache["items"],
+            "pooch": POOCH,
+            "layout": cache["gifts"],
+            "prizeColors": cache["prize_colors"],
+            "poochColors": cache["pooch_colors"],
+        }
+
+    def rpc_admin_save_layout(self, p):
+        if not self._check_auth(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+
+        layout = p.get("layout")
+        if not isinstance(layout, list) or not all(isinstance(x, str) for x in layout):
+            return _fail("چیدمان نامعتبر است.")
+
+        counts = Counter({
+            i["name"]: i["count"]
+            for i in self._wheel_cache["items"] if i["count"] > 0
+        })
+        if Counter(layout) != counts:
+            return _fail(
+                "چیدمان با جوایز فعلی هماهنگ نیست. صفحه را تازه کنید و دوباره تلاش کنید."
+            )
+
+        self._save_layout(layout)
+        self._reload_wheel_cache()
+        return {
+            "ok": True,
+            "duplicates": self._count_adjacent_duplicates(layout),
+        }
+
+    def rpc_admin_shuffle_wheel(self, p):
+        if not self._check_auth(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+        self._reload_wheel_cache(reshuffle=True)
+        return {"ok": True}
 
     def rpc_admin_create_wheel_item(self, p):
         if not self._check_auth(p):
@@ -560,6 +667,8 @@ class Backend:
                 )
             except sqlite3.IntegrityError:
                 return _fail("نام این جایزه قبلاً استفاده شده است.")
+            if data["name"] != current["name"]:
+                self._rename_in_layout(current["name"], data["name"])
 
         self._reload_wheel_cache()
         return {"ok": True}
