@@ -420,7 +420,7 @@ Admin methods require a session `token` obtained from `admin_login`.
 
 ## 👤 Credits
 
-**Developer:** [CAgent_47](https://github.com/CAgent47)
+**Developer:** [CAgent_47](https://github.com/CAgent47) [Vesper](https://github.com/dev-vesper)
 **Built for:** A1 Home Appliances
 
 ---
