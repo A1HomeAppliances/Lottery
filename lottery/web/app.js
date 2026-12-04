@@ -816,10 +816,19 @@
     return lum > 0.48 ? "#121417" : "#F2F1ED";
   }
 
+  // Fingerprint of everything the wheel picture depends on. Used to know
+  // when the canvas is stale (e.g. admin changed prizes after the last draw).
+  var drawnSig = "";
+  function wheelSig() {
+    var c = state.cfg || {};
+    return JSON.stringify([c.gifts, c.prizeColors, c.poochColors, c.pooch]);
+  }
+
   function drawWheel() {
     if (!state.cfg || !state.cfg.gifts || !state.cfg.gifts.length) return;
     var size = wrap.clientWidth;
     if (size < 40) return;
+    drawnSig = wheelSig();
     var dpr = Math.min(window.devicePixelRatio || 1, 3);
     wheel.width = wheel.height = Math.round(size * dpr);
     var ctx = wheel.getContext("2d");
@@ -935,7 +944,7 @@
     var h = board.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
     var s = Math.floor(Math.min(w, h, 900) * 0.94);
     s = Math.max(120, s);
-    if (wrap.dataset.size === String(s)) return;
+    if (wrap.dataset.size === String(s) && drawnSig === wheelSig()) return;
     wrap.dataset.size = String(s);
     wrap.style.setProperty("--wheel", s + "px");
     drawWheel();
@@ -1069,10 +1078,8 @@
     call("config").then(function (cfg) {
       var changed = false;
       if (cfg.ok) {
-        changed = !state.cfg ||
-                  JSON.stringify(state.cfg.gifts) !== JSON.stringify(cfg.gifts);
         state.cfg = cfg;
-        if (changed && state.view === "wheel") drawWheel();
+        if (state.view === "wheel" && drawnSig !== wheelSig()) drawWheel();
       }
       return call("spin", { invoice: state.invoice });
     }).then(function (r) {
