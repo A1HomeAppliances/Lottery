@@ -61,10 +61,19 @@ class Backend:
                 return fn(params if isinstance(params, dict) else {})
         except sqlite3.Error:
             log.exception("database error")
+            self._safe_rollback()
             return _fail("خطا در پایگاه داده.")
         except Exception:
             log.exception("unexpected error")
+            self._safe_rollback()
             return _fail("مشکلی پیش آمد.")
+
+    def _safe_rollback(self):
+        """Never leave a half-finished transaction (and its lock) behind."""
+        try:
+            self.db.connection.rollback()
+        except sqlite3.Error:
+            pass
 
     # ---- Wheel cache ----------------------------------------------------
 
