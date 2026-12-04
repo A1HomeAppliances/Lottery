@@ -1,298 +1,437 @@
-# A1 Lucky Spin
+<div align="center">
 
-A customer-facing lottery wheel for **A1**. A customer enters their name,
-mobile number and invoice number, then spins a 36-sector wheel to win a prize
-(or the "Pooch" consolation). Each invoice can be spun exactly **once** — this
-is enforced inside SQLite, not in the UI.
+# 🎡 A1 Lucky Spin
 
-The app targets **Android** (a Kivy shell hosting a full-screen `WebView`) and
-also runs in a browser for **desktop preview**.
+### A customer prize-wheel lottery for **A1 Home Appliances**
 
----
-# NEXT UPDATE (Version 1.5.5)
+Customers enter their details and invoice number, spin a physics-based prize wheel,
+and see what they won — while the store manages everything from a built-in admin panel.
 
-## Architecture
+![Version](https://img.shields.io/badge/version-1.5.5-E8B85A?style=for-the-badge)
+![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![UI](https://img.shields.io/badge/UI-Persian%20%7C%20RTL-8B5CF6?style=for-the-badge)
 
-Four layers, deliberately decoupled:
-
-| Layer | File(s) | Role |
-|---|---|---|
-| Application logic | `lottery/backend.py`, `core/*` | Pure Python, no Kivy/Android imports. Shared by Android and desktop. Testable standalone. |
-| Web UI | `lottery/web/*` | All rendering, input, spin physics and the RPC client. |
-| Android host | `lottery/shell.py`, `lottery/webbridge.py` | Kivy `App` + native `WebView` + hash-based RPC bridge. |
-| Desktop host | `lottery/dev_server.py` | Serves `web/` over `http://127.0.0.1:8765/` and the same RPC on `POST /api`. |
-
-The only public entry point into the logic is:
-
-```python
-Backend.handle(method, params) -> dict
-```
-
-`main.py` picks the host automatically: if `ANDROID_ARGUMENT` is set (by
-`python-for-android`) it starts `ShellApp`, otherwise it starts
-`dev_server.main()`.
+</div>
 
 ---
 
-## Directory layout
+## 📑 Table of Contents
 
-```
-lottery/
-├── backend.py          # shared RPC logic (no Kivy, no Android)
-├── main.py             # entry point (Android -> shell, else dev_server)
-├── shell.py            # Kivy App that hosts the WebView (Android)
-├── webbridge.py        # WebView <-> Python RPC bridge (Android)
-├── dev_server.py       # desktop preview HTTP server
-├── buildozer.spec      # Android build configuration
-├── requirements.txt    # desktop needs nothing extra
-├── core/
-│   ├── config.py       # GIFTS, POOCH, colors, paths
-│   ├── database.py     # SQLite persistence layer
-│   └── utils.py        # digits_only, normalize_phone
-└── web/
-    ├── index.html
-    ├── app.js
-    └── style.css
-```
+- [Overview](#-overview)
+- [What's New in 1.5.5](#-whats-new-in-155)
+- [Features](#-features)
+- [How It Works](#-how-it-works)
+- [Quick Start (Desktop)](#-quick-start-desktop)
+- [Building the Android APK](#-building-the-android-apk)
+- [Admin Panel Guide](#-admin-panel-guide)
+- [Project Structure](#-project-structure)
+- [Architecture](#-architecture)
+- [Database Schema](#-database-schema)
+- [RPC API Reference](#-rpc-api-reference)
+- [Configuration](#-configuration)
+- [Security](#-security)
+- [Troubleshooting](#-troubleshooting)
+- [Known Limitations](#-known-limitations)
+- [Credits](#-credits)
 
 ---
 
-## Running the desktop preview
+## 🌟 Overview
 
-Requires **no third-party packages** — only the Python standard library.
+**A1 Lucky Spin** is an offline, single-device lottery kiosk. A cashier (or the customer) enters the
+customer's name, phone number, purchase section and invoice number. The customer then spins an
+animated wheel with realistic physics and instantly learns the result.
+
+Everything runs locally: no server, no internet connection and no accounts are required. Results are
+stored in a local SQLite database, and a password-protected admin panel lets the store manage
+customers, prizes and even the exact layout of the wheel.
+
+The interface is fully **Persian (RTL)** and designed for tablets and phones.
+
+---
+
+## 🆕 What's New in 1.5.5
+
+| | Change |
+| --- | --- |
+| 🧩 **Wheel layout editor** | Rearrange prize sectors on a live wheel preview with your finger (drag & drop or tap-tap swap). Customers see the wheel in exactly that order. |
+| 💾 **Persistent wheel order** | The wheel order is saved and survives restarts. Adding, removing or renaming prizes keeps the rest of the layout intact. |
+| 🐛 **Admin saves fixed** | A failed write could leave the database locked, silently blocking later changes. All writes now roll back automatically, and WAL mode prevents lock conflicts. |
+| 🖼️ **Stale wheel fixed** | The wheel picture now always redraws when prizes change, so the image always matches the real draw. |
+
+---
+
+## ✨ Features
+
+### 🎰 Customer Experience
+- **Physics-based wheel** drawn on a canvas, with friction, pegs and a pointer that flicks as it passes each peg
+- **Fair draws**: uses a cryptographically secure random generator (`SystemRandom`)
+- **One play per invoice**, enforced in the database (the result is saved *before* the animation starts, so closing the app mid-spin can't be used to cheat)
+- **Purchase section** selection (furniture, bedding, carpets, appliances, china & crystal, digital, chandeliers, curtains) so the store knows where the sale came from
+- **Smart phone validation** – accepts Persian/Arabic digits and formats like `0912…`, `912…`, `98912…`, `0098912…`
+- Celebration screen with confetti for winners, friendly message for everyone else
+
+### 🛠️ Admin Panel
+- **First-run setup**: the first admin account is created on the device itself
+- **Dashboard** with live statistics: registered, played, pending, wins and success rate
+- **Prize breakdown** chart showing how many times each prize has been won
+- **Customer management**: search, pagination, add, edit and delete
+- **Prize management**: add, edit, delete prizes, set quantities and colors
+- **🧩 Wheel layout editor**: drag sectors around a live preview of the wheel
+- Brute-force protection: 5 failed logins lock the panel for 5 minutes
+
+### 📱 Platform
+- Runs on **Android** (full-screen WebView hosted by Kivy) and on **desktop** (browser preview)
+- **No external Python dependencies** on desktop
+- Works fully **offline**
+
+---
+
+## 🧭 How It Works
+
+```
+ ┌────────────┐     ┌────────────┐     ┌────────────┐
+ │   Login    │ ──► │   Wheel    │ ──► │   Result   │
+ │  (details) │     │   (spin)   │     │  (prize)   │
+ └─────┬──────┘     └────────────┘     └─────┬──────┘
+       │ ⋮ menu                              │
+       ▼                                     ▼
+ ┌────────────┐                        Play again with
+ │   Admin    │                        a new invoice
+ │   Panel    │
+ └────────────┘
+```
+
+1. **Register** – name, phone, purchase section and invoice number are validated and stored.
+2. **Spin** – the backend picks a random sector, saves the result and returns the index.
+3. **Animate** – the web UI spins the wheel so that it lands exactly on the chosen sector.
+4. **Result** – winners are asked to contact the A1 team to claim their prize.
+
+---
+
+## 🚀 Quick Start (Desktop)
+
+Desktop mode needs **only Python 3.8+** – no packages to install.
 
 ```bash
-cd lottery
+git clone https://github.com/CAgent47/Lottery.git
+cd Lottery
 python3 main.py
 ```
 
-- Serves `web/` from `http://127.0.0.1:8765/`.
-- Exposes the same RPC on `POST /api` (same JSON shape as the Android bridge).
-- Uses `lottery.db` next to the source tree.
-- Sends `Cache-Control: no-store` so edits in `web/` show up on refresh.
-- Opens the page in your default browser; Ctrl+C to stop.
+The app starts a local server and opens your browser at:
+
+```
+http://0.0.0.0:8765/
+```
+
+> 💡 Use `http://127.0.0.1:8765/` in the browser if `0.0.0.0` doesn't open on your system.
+> The database file `lottery.db` is created next to the project on first run.
+
+### First launch checklist
+
+1. Tap the **⋮ menu** on the login screen and open **Admin**.
+2. Create your admin username (4+ characters) and password (8+ characters).
+3. Review the prizes and the wheel layout.
+4. Go back and try a test spin with a sample invoice.
 
 ---
 
-## Building the Android APK
+## 📦 Building the Android APK
 
-`buildozer.spec` pins:
+On Android, the app is a Kivy shell that hosts a full-screen **WebView**. Pages are loaded from
+`file://`, so no local HTTP server or cleartext traffic is needed.
 
-- **Requirements:** `python3, sqlite3, kivy==2.3.1, pyjnius, android`
-- **Architectures:** `arm64-v8a`, `armeabi-v7a`
-- **API:** `android.api = 33`, `android.minapi = 24`, NDK `25b`
-- **p4a branch:** `develop`
-- **Permissions:** `INTERNET` only
+### Requirements
+
+- Linux or WSL
+- [Buildozer](https://github.com/kivy/buildozer)
 
 ```bash
-cd lottery
+pip install buildozer
+buildozer init
+```
+
+### Recommended `buildozer.spec` values
+
+```ini
+title = A1 Lucky Spin
+package.name = a1luckyspin
+package.domain = com.a1
+
+source.dir = .
+source.include_exts = py,html,js,css,png,jpg,svg,ttf,woff,woff2
+source.include_dirs = core,dbmanagement,purchase,web,assets
+
+requirements = python3,kivy,pyjnius,android
+orientation = portrait
+fullscreen = 1
+
+# Needed for old tablets (Android 7 is often 32-bit):
+android.archs = arm64-v8a, armeabi-v7a
+android.minapi = 21
+```
+
+### Build
+
+```bash
 buildozer -v android debug
 ```
 
-KivyMD / Pillow / materialyoucolor / libthorvg are **no longer required** —
-the UI is HTML and Kivy only hosts the `WebView`. `sqlite3` is required.
+The APK appears in `bin/`. It is signed with a debug key, which is fine for installing on your own devices.
 
-`buildozer.spec` **intentionally excludes** `lottery.db` and `*.db` from the
-package, and does not list `db` in `source.include_exts`, so a developer's
-local test database never ships in the APK.
+### Notes
 
-On Android the DB lives inside `App.user_data_dir` so it survives APK updates.
+- The database lives in the app's **`user_data_dir`**, so customer data survives app updates.
+- If installation reports a *corrupt package* on old devices, make sure the APK is signed and that
+  the architecture matches the device (`armeabi-v7a` for 32-bit systems).
+- After changing any file inside `web/`, rebuild the APK – web files are bundled inside it.
 
 ---
 
-## The RPC bridge
+## 🔐 Admin Panel Guide
 
-The web UI uses one function:
+Open it from the **⋮ menu** on the login screen.
 
-```js
-call(method, params) -> Promise<{ok, ...}>
-```
+### Dashboard
+Statistics (wins, played, pending, success rate), prize breakdown and the customer table with
+search and pagination.
 
-How it is transported depends on the page URL (`location.protocol`):
+### Customers
+| Action | Description |
+| --- | --- |
+| **Add** | Create a customer manually, optionally with a finished result |
+| **Edit** | Change name, phone, purchase section, played status and prize |
+| **Delete** | Remove a customer and free the invoice number |
+| **Search** | By name, phone, invoice number or purchase section |
 
-### Desktop (`http:` / `https:`)
+### Prizes
+- Each prize has a **name**, **quantity** (number of sectors) and **color**.
+- **Pooch** (the "no prize" sector) is reserved: it can't be deleted or renamed, but its quantity and
+  its two alternating colors can be changed.
+- **Rule:** no prize may occupy more than half of all sectors; otherwise the wheel can't be arranged
+  without identical sectors touching. The panel blocks changes that would break this rule.
 
-```js
-fetch("/api", {
-  method: "POST",
-  headers: {"Content-Type": "application/json"},
-  body: JSON.stringify({m: method, p: params || {}})
-})
-```
+### 🧩 Wheel Layout Editor
+A live preview of the wheel sits at the bottom of the panel.
 
-Requests are serialised (`chain = chain.then(...)`), so only one is in flight
-at a time.
+- **Drag** a sector onto another to swap them, or **tap** one and then tap the other.
+- The **red marker** at the top shows where the real pointer sits.
+- Neighboring identical prizes are outlined in **red** as a warning (saving is still allowed).
+- **Save** applies the order to the customer wheel, **Shuffle** generates a fresh random arrangement,
+  and **Revert** discards unsaved changes.
 
-### Android (`file:`)
+---
 
-The page sets `location.hash = "rpc/<id>/<base64url(json)>"`. `WebBridge`
-polls `WebView.getUrl()` five times a second, matches
-`#rpc/(\d+)/([A-Za-z0-9_-]*)$`, decodes the base64url payload, calls
-`backend.handle()`, and answers with:
-
-```js
-window.__rpcReply(id, JSON.stringify(result))
-```
-
-The page resolves the matching pending `Promise`. A `_last_id` guard means
-each hash is served only once. An **8-second timeout** surfaces a friendly
-error if the app thread is blocked.
-
-Why this design:
-
-- **No local HTTP server on Android** (no cleartext problem, no port
-  conflicts).
-- **No `@JavascriptInterface` Java subclass** (keeps the build simple).
-
-The Android hardware back button flows through:
+## 📂 Project Structure
 
 ```
-Kivy _on_key(27) -> WebBridge.back() -> window.__back() in the page
+Lottery/
+├── main.py              # Entry point: Android shell or desktop dev server
+├── shell.py             # Android: Kivy app that hosts the WebView
+├── webbridge.py         # Android: WebView + hash-based RPC bridge
+├── dev_server.py        # Desktop: local HTTP server + /api endpoint
+├── backend.py           # All application logic (RPC methods)
+│
+├── core/
+│   ├── config.py        # App title, DB file name, paths, reserved prize name
+│   ├── database.py      # SQLite layer: schema, migrations, wheel items
+│   ├── wheel.py         # Default prizes + no-adjacent-duplicates arrangement
+│   └── utils.py         # Digit conversion and phone normalization
+│
+├── dbmanagement/
+│   ├── dbconnect.py     # Short-lived SQLite connections for admin queries
+│   └── queries.py       # Stats, search/pagination, user create/edit/delete
+│
+├── purchase/
+│   └── column.py        # Purchase sections (single source of truth)
+│
+└── web/
+    ├── index.html       # UI markup
+    ├── style.css        # Dark, gold-accented RTL styling
+    └── app.js           # UI logic, wheel drawing, spin physics, admin panel
 ```
 
-`window.__back()` decides what to do based on the current view, and calls the
-`exit` RPC on the login screen, which asks `ShellApp` to stop.
-
 ---
 
-## RPC methods
+## 🏗️ Architecture
 
-All methods take a single dict and return either
-`{ "ok": true, ... }` or `{ "ok": false, "error": "..." }`.
-`Backend.handle` wraps each call in a `threading.Lock`, catches
-`sqlite3.Error` and any other exception, and turns them into a generic error
-message.
+The UI is plain **HTML / CSS / JavaScript**. The same `Backend` class serves both platforms through a
+tiny RPC layer: `backend.handle(method, params) → dict`.
 
-| Method | Params | Returns |
-|---|---|---|
-| `config` | — | `gifts`, `pooch`, `prizeColors`, `poochColors` |
-| `register` | `first`, `last`, `phone`, `invoice` | `name`, `invoice` |
-| `spin` | `invoice` | `index`, `prize` |
-| `exit` | — | `ok` |
-
-- **`register`** trims and validates the names, normalises the phone via
-  `normalize_phone` (Iranian `09xxxxxxxxx`, accepts `+98`, `0098`, `98…`
-  prefixes and Persian/Arabic-Indic digits), strips non-digits from the
-  invoice, and inserts the row if the invoice is new. If the invoice already
-  belongs to another phone number it raises `ValueError`.
-- **`spin`** picks `_rng.randrange(len(GIFTS))` with `random.SystemRandom`
-  (unpredictable outcome), then `mark_as_played` performs an
-  `UPDATE ... WHERE lottery_check = 0` and checks `cursor.rowcount == 1`,
-  so a race between two spins resolves to exactly one winner.
-- **`exit`** is only used from the login screen by the Android back button.
-  `WebBridge` then schedules `ShellApp.stop()`.
-
----
-
-## Database
-
-SQLite, one table, one file. Schema:
-
-```sql
-CREATE TABLE lottery (
-    factorID     INTEGER NOT NULL PRIMARY KEY,   -- invoice number
-    username     TEXT,                           -- "First Last"
-    first_name   TEXT,
-    last_name    TEXT,
-    phone        TEXT,
-    lottery_check INTEGER NOT NULL DEFAULT 0,
-    prize        TEXT NOT NULL DEFAULT 'Pooch',
-    played_at    TEXT
-);
+```
+        ┌────────────────────────── web/app.js ───────────────────────────┐
+        │                                                                 │
+   Android (file://)                                              Desktop (http://)
+   location.hash = "rpc/<id>/<base64url(json)>"                  fetch("/api", POST)
+        │                                                                 │
+        ▼                                                                 ▼
+   webbridge.py polls WebView URL                                  dev_server.py
+   → backend.handle() →                                            → backend.handle() →
+   evaluateJavascript("__rpcReply(...)")                           JSON response
+        └───────────────────────────────┬─────────────────────────────────┘
+                                        ▼
+                                   backend.py
+                                        │
+                          ┌─────────────┴─────────────┐
+                          ▼                           ▼
+                  core/database.py            dbmanagement/queries.py
+                          └─────────────┬─────────────┘
+                                        ▼
+                                  SQLite (WAL)
 ```
 
-`LotteryDatabase` migrates older tables on startup:
+**Design notes**
 
-- Adds any missing columns in `EXTRA_COLUMNS`
-  (`first_name`, `last_name`, `phone`, `played_at`).
-- If `username` still has a `UNIQUE` constraint from an older schema, it
-  rebuilds the table into the current shape.
-
-`mark_as_played` writes `played_at = datetime('now', 'localtime')` at the
-same time it flips `lottery_check` to `1`.
+- All RPC calls are serialized with a lock; every database write is wrapped in a transaction that
+  commits on success and rolls back on any error.
+- The wheel is cached in memory and rebuilt after every admin change.
+- The wheel order is stored in the database so it stays stable across restarts.
 
 ---
 
-## Configuration
+## 🗄️ Database Schema
 
-Everything user-visible lives in `core/config.py`:
+SQLite file: `lottery.db` (desktop: next to the project · Android: app `user_data_dir`).
 
-- **`GIFTS`** — the 36 sector labels in clockwise order. `app.js` draws the
-  wheel generically from `config.gifts`, so any length works; the spin
-  code recomputes `SPIN.step = 360 / gifts.length` on each spin.
-- **`POOCH`** — label and default value for the "no prize" outcome.
-  Pooch sectors alternate between the two `POOCH_COLORS`.
-- **`PRIZE_COLORS`** — one accent colour per real prize, used **only** on
-  wheel sectors. The result screen uses the gold palette from `style.css`.
-- **`DB_FILENAME`, `WEB_DIR`, `PROJECT_ROOT`** — resolved relative to
-  `core/config.py`, so the same paths work on desktop and inside the APK.
+### `lottery` – customers and results
+| Column | Type | Description |
+| --- | --- | --- |
+| `factorID` | INTEGER, PK | Invoice number |
+| `username` | TEXT | Full name |
+| `first_name` / `last_name` | TEXT | Name parts |
+| `phone` | TEXT | Normalized `09XXXXXXXXX` |
+| `purchase_section` | TEXT | Where the customer bought |
+| `lottery_check` | INTEGER | `0` = not played, `1` = played |
+| `prize` | TEXT | Result (default: the *pooch* sentinel) |
+| `played_at` | TEXT | Local timestamp of the spin |
 
----
+### `wheel_items` – prizes
+| Column | Type | Description |
+| --- | --- | --- |
+| `id` | INTEGER, PK | |
+| `name` | TEXT, UNIQUE | Prize name |
+| `count` | INTEGER | Number of sectors |
+| `color` / `color2` | TEXT | `#RRGGBB` (`color2` only used by pooch) |
+| `is_pooch` | INTEGER | `1` for the reserved "no prize" row |
+| `sort_order` | INTEGER | Display order in the admin list |
 
-## Design notes
+### `admin_config` – settings
+Key/value store used for the admin username, the password hash and the saved wheel layout
+(`wheel_layout`).
 
-- **No page scroll.** `html, body { overflow: hidden }`, and every view is a
-  flex column that reflows by viewport height. `style.css` has dedicated
-  rules for short portrait, short landscape, and very tight landscape.
-- **Reduced motion.** `prefers-reduced-motion: reduce` shortens the spin,
-  disables confetti, and disables the view transition. Read once on load.
-- **Persian / Arabic-Indic digits.** Accepted in both `#phone` and
-  `#invoice`, converted to ASCII on the fly by `toAsciiDigits` in `app.js`
-  and by `_DIGIT_TABLE` in `core/utils.py`.
-- **No system font scaling on Android.**
-  `settings.setTextZoom(100)` ignores the user's Android font-size setting
-  so the wheel layout cannot overflow.
-- **WebView is debuggable.** `WebView.setWebContentsDebuggingEnabled(True)`
-  is left on so `chrome://inspect` works when needed.
-- **Wheel physics.** Constant angular deceleration
-  `x(t) = v0·t − ½·f·t²` drives the wheel; a damped harmonic oscillator
-  (`POINTER.stiffness`, `POINTER.damping`) drives the pointer, kicked by
-  each peg crossing. The winning sector's final resting offset is jittered
-  by up to `±0.38` of a sector so the pointer does not always stop dead
-  centre.
-- **View state is client-side only.** `state.cfg`, `state.name`,
-  `state.invoice` live in `app.js`. A process restart returns to the login
-  screen — nothing sensitive is stored on the device.
-- **Cache busting on desktop only.** `dev_server.py` adds
-  `Cache-Control: no-store`; on Android the assets are inside the APK, so
-  it is unnecessary.
+> The database migrates itself on startup: missing columns are added and legacy constraints are rebuilt.
 
----
+### Useful queries
 
-## Testing the logic without a device
+```bash
+# All winners
+sqlite3 lottery.db "SELECT factorID, first_name, last_name, phone, prize, played_at
+                    FROM lottery WHERE lottery_check = 1 AND prize != 'پوچ';"
 
-Because `backend.py` and `core/*` import neither Kivy nor `android`, you can
-exercise the RPC directly:
-
-```python
-from backend import Backend
-
-b = Backend("/tmp/test-lottery.db")
-print(b.handle("config", {}))
-print(b.handle("register", {
-    "first": "Sara", "last": "Ahmadi",
-    "phone": "09123456789", "invoice": "12345",
-}))
-print(b.handle("spin", {"invoice": "12345"}))
-b.close()
+# Current prizes
+sqlite3 lottery.db "SELECT name, count, is_pooch FROM wheel_items;"
 ```
 
-`spin` on an already-used invoice returns
-`{"ok": False, "error": "This invoice has already been used."}` — no UI
-involved.
+---
+
+## 🔌 RPC API Reference
+
+All methods take a JSON object and return `{"ok": true, ...}` or `{"ok": false, "error": "..."}`.
+Admin methods require a session `token` obtained from `admin_login`.
+
+| Method | Auth | Purpose |
+| --- | :---: | --- |
+| `config` | – | Wheel sectors, colors and purchase sections |
+| `register` | – | Validate and register a customer + invoice |
+| `spin` | – | Draw a prize and mark the invoice as played |
+| `exit` | – | Close the app (Android) |
+| `admin_status` | – | Whether an admin has been set up |
+| `admin_setup` | – | Create the first admin account |
+| `admin_login` / `admin_logout` | – / ✔ | Start / end an admin session |
+| `admin_dashboard` | ✔ | Stats, prize breakdown, paginated customers |
+| `admin_create_user` / `admin_update_user` / `admin_delete_user` | ✔ | Customer management |
+| `admin_list_wheel` | ✔ | Prizes, layout and colors |
+| `admin_create_wheel_item` / `admin_update_wheel_item` / `admin_delete_wheel_item` | ✔ | Prize management |
+| `admin_save_layout` | ✔ | Save a custom sector order |
+| `admin_shuffle_wheel` | ✔ | Generate a new random arrangement |
 
 ---
 
-# Developers:
+## ⚙️ Configuration
 
-**[CAgent_47](https://github.com/CAgent47)**
+| What | Where |
+| --- | --- |
+| App title, DB file name, reserved prize name | `core/config.py` |
+| Default prizes (first run only) | `core/wheel.py` → `DEFAULT_WHEEL_ITEMS` |
+| Purchase sections | `purchase/column.py` → `SECTIONS` |
+| Colors and styling | `web/style.css` (CSS variables in `:root`) |
+| Desktop port | `dev_server.py` → `PORT` |
+| Login lockout (attempts / duration) | `backend.py` → `_record_failed_attempt` |
 
-**[Vesper](https://github.com/Dev-vesper)**
+> Default prizes are only used when the `wheel_items` table is empty. After that, the admin panel is
+> the source of truth.
 
 ---
 
-**Created For:**
+## 🛡️ Security
 
-*A1 Home Appliances*
+- Admin passwords are hashed with **PBKDF2-HMAC-SHA256** (100,000 iterations, random salt).
+- Session tokens are random 256-bit values kept **in memory** only.
+- **5 failed logins** lock the admin login for **5 minutes**.
+- Input is validated and length-limited on the backend; SQL uses parameterized queries.
+- Draws use `random.SystemRandom`.
 
-![banner](banner.png)
+---
+
+## 🧰 Troubleshooting
+
+| Problem | Solution |
+| --- | --- |
+| *App not installed – package appears to be corrupt* | Sign the APK (debug key is fine) and match the device architecture |
+| *Failed to extract private data* on launch | Free up storage, uninstall the old version, reinstall; build with `armeabi-v7a` for 32-bit systems |
+| Changes in the admin panel don't show on the wheel | Make sure you're running the latest version and the same database file (desktop vs. phone use different files) |
+| `database is locked` | Fixed in 1.5.5 – update `core/database.py` and `backend.py` |
+| Can't type in fields on Linux desktop (Kivy builds) | Disable the problematic mouse provider: `Config.set('input', 'mouse', 'mouse,disable_multitouch')` |
+| Allow a test invoice to be played again | `UPDATE lottery SET lottery_check = 0 WHERE factorID = <id>;` |
+
+---
+
+## ⚠️ Known Limitations
+
+- **Invoice numbers are not verified** against a sales system; any positive number is accepted.
+- Data is **local to each device**; there is no synchronization between devices.
+- Admin sessions are kept in memory, so restarting the app signs the admin out.
+- The desktop preview server listens on all interfaces (`0.0.0.0`) – run it only on trusted networks.
+- Phone validation targets Iranian mobile numbers (`09XXXXXXXXX`).
+
+---
+
+## 🗺️ Roadmap Ideas
+
+- Export results to Excel / CSV
+- Optional invoice verification against the store's sales database
+- Multi-branch sync
+- Prize stock tracking
+
+---
+
+## 👤 Credits
+
+**Developer:** [CAgent_47](https://github.com/CAgent47)
+**Built for:** A1 Home Appliances
+
+---
+
+<div align="center">
+
+Made with ❤️ and a lot of spinning 🎡
+
+</div>
+
+## 📄 License
+
+This is proprietary software created for A1 Home Appliances. All rights reserved.
+Contact the owner for permission to use or redistribute it.
