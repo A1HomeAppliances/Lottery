@@ -2,6 +2,7 @@
 # A1 Lucky Spin — SQLite persistence layer
 # ---------------------------------------------------------------------------
 
+import os
 import sqlite3
 
 from core.config import POOCH
@@ -54,6 +55,10 @@ class LotteryDatabase:
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA busy_timeout=10000")
 
+        self._prepare()
+
+    def _prepare(self):
+        """Create / migrate every table. Safe to run again after a restore."""
         self.connection.execute(self.SCHEMA.format(name="lottery"))
         self._add_missing_columns()
 
@@ -73,6 +78,73 @@ class LotteryDatabase:
 
         self._seed_wheel_items_if_empty()
         self.connection.commit()
+
+    # --- Backup / restore -------------------------------------------------
+
+    def snapshot_to(self, dest_path):
+        """Write a consistent, self-contained copy of the database to
+        `dest_path` (works while the app is running, WAL included)."""
+        dest = sqlite3.connect(str(dest_path))
+        try:
+            self.connection.backup(dest)
+            # A portable single file: no -wal / -shm side files needed.
+            dest.execute("PRAGMA journal_mode=DELETE")
+            dest.commit()
+        finally:
+            dest.close()
+
+    @staticmethod
+    def inspect_backup(path):
+        """Validate a backup file and return a short summary.
+        Raises ValueError (Persian message) when it is not usable."""
+        if not os.path.isfile(str(path)):
+            raise ValueError("فایل انتخاب‌شده پیدا نشد.")
+        try:
+            conn = sqlite3.connect(str(path))
+        except sqlite3.Error:
+            raise ValueError("فایل انتخاب‌شده باز نشد.")
+        try:
+            if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("فایل بکاپ آسیب دیده است.")
+            tables = {r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "lottery" not in tables:
+                raise ValueError("این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست.")
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(lottery)")}
+            if not {"factorID", "lottery_check", "prize"} <= cols:
+                raise ValueError("این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست.")
+            total, played = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(lottery_check = 1), 0) FROM lottery"
+            ).fetchone()
+            prizes = 0
+            if "wheel_items" in tables:
+                prizes = conn.execute("SELECT COUNT(*) FROM wheel_items").fetchone()[0]
+            return {"customers": total, "played": played, "prizes": prizes}
+        except sqlite3.DatabaseError:
+            raise ValueError("فایل انتخاب‌شده یک دیتابیس معتبر نیست.")
+        finally:
+            conn.close()
+
+    def restore_from(self, path):
+        """Replace ALL data with the contents of the backup file at `path`."""
+        info = self.inspect_backup(path)           # raises ValueError
+        src = sqlite3.connect(str(path))
+        try:
+            self.connection.commit()
+            try:
+                src.backup(self.connection)
+            except sqlite3.OperationalError:
+                # A backup with a different page size can't be copied into a
+                # WAL database: leave WAL mode first, then retry once.
+                self.connection.execute("PRAGMA journal_mode=DELETE")
+                src.backup(self.connection)
+        finally:
+            src.close()
+        # The copy brought the backup's journal mode along; restore ours.
+        self.connection.execute("PRAGMA journal_mode=WAL")
+        self.connection.execute("PRAGMA busy_timeout=10000")
+        self._prepare()                            # migrate older backups
+        return info
 
     def _add_missing_columns(self):
         existing = {
@@ -208,12 +280,7 @@ class LotteryDatabase:
 
     # --- Wheel Items Methods ---
 
-    def _seed_wheel_items_if_empty(self):
-        count = self.connection.execute(
-            "SELECT COUNT(*) FROM wheel_items"
-        ).fetchone()[0]
-        if count > 0:
-            return
+    def _insert_default_items(self):
         for i, item in enumerate(DEFAULT_WHEEL_ITEMS):
             self.connection.execute(
                 """INSERT INTO wheel_items
@@ -228,6 +295,20 @@ class LotteryDatabase:
                     i,
                 ),
             )
+
+    def _seed_wheel_items_if_empty(self):
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM wheel_items"
+        ).fetchone()[0]
+        if count > 0:
+            return
+        self._insert_default_items()
+
+    def reset_wheel_items(self):
+        """Replace every prize with the A1 default wheel (one transaction)."""
+        with self.connection:
+            self.connection.execute("DELETE FROM wheel_items")
+            self._insert_default_items()
 
     def get_wheel_items(self):
         rows = self.connection.execute(
