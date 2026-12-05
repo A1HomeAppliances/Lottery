@@ -53,6 +53,47 @@ def get_prize_breakdown():
     return [dict(r) for r in rows]
 
 
+def get_section_stats(sections):
+    """Per purchase-section totals, in the order of `sections` (zeros included)."""
+    with closing(connect()) as conn:
+        rows = conn.execute(
+            """
+            SELECT purchase_section                                   AS section,
+                   COUNT(*)                                           AS total,
+                   COALESCE(SUM(lottery_check = 1), 0)                AS played,
+                   COALESCE(SUM(lottery_check = 1 AND prize != ?), 0) AS wins
+            FROM lottery
+            GROUP BY purchase_section
+            """,
+            (POOCH,),
+        ).fetchall()
+    found = {r["section"]: dict(r) for r in rows}
+    result = []
+    for name in sections:
+        row = found.get(name) or {"total": 0, "played": 0, "wins": 0}
+        result.append({
+            "section": name,
+            "total": row["total"],
+            "played": row["played"],
+            "wins": row["wins"],
+        })
+    return result
+
+
+def delete_section_users(section):
+    """Delete every invoice registered for one purchase section.
+    Returns the number of deleted rows, or None on a database error."""
+    try:
+        with closing(connect()) as conn, conn:
+            cur = conn.execute(
+                "DELETE FROM lottery WHERE purchase_section = ?", (section,)
+            )
+        return cur.rowcount
+    except sqlite3.Error:
+        log.exception("delete_section_users failed")
+        return None
+
+
 def get_users_paginated(search="", page=1, per_page=10):
     text = " ".join(str(search).split())
     digits = digits_only(text)
