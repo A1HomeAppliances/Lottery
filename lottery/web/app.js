@@ -229,6 +229,7 @@
   function checkAdminStatus() {
     call("admin_status").then(function (r) {
       if (r.ok) {
+        buildRestoreLink();
         if (!r.initialized) {
           $("#adminSetupSection").hidden = false;
           $("#adminAuthBtn").textContent = "راه‌اندازی و ورود";
@@ -236,6 +237,7 @@
           $("#adminSetupSection").hidden = true;
           $("#adminAuthBtn").textContent = "ورود";
         }
+        if (bk.restoreLink) bk.restoreLink.hidden = !!r.initialized;
         show("admin-login");
         $("#adminUser").value = "";
         $("#adminPass").value = "";
@@ -412,6 +414,7 @@
       $("#statRate").textContent = fa(r.stats.success_rate) + "٪";
       renderPrizes(r.prizes);
       renderSections(r.sections || []);
+      buildBackupCard();
       renderUsers(r.users, r.page);
       renderPager(r);
     });
@@ -813,9 +816,12 @@
     shuffleBtn.type = "button";
     var revertBtn = el("button", "btn ghost", "بازگردانی");
     revertBtn.type = "button";
+    var resetBtn = el("button", "btn ghost", "گردونهٔ پیش‌فرض A1");
+    resetBtn.type = "button";
     actions.appendChild(saveBtn);
     actions.appendChild(shuffleBtn);
     actions.appendChild(revertBtn);
+    actions.appendChild(resetBtn);
     card.appendChild(actions);
 
     host.parentNode.insertBefore(card, host.nextSibling);
@@ -824,6 +830,7 @@
     layoutEd.saveBtn = saveBtn; layoutEd.shuffleBtn = shuffleBtn; layoutEd.revertBtn = revertBtn;
     layoutEd.built = true;
 
+    resetBtn.addEventListener("click", resetWheelToDefault);
     saveBtn.addEventListener("click", saveLayout);
     shuffleBtn.addEventListener("click", shuffleLayout);
     revertBtn.addEventListener("click", function () {
@@ -1146,6 +1153,23 @@
     });
   }
 
+  function resetWheelToDefault() {
+    askConfirm(
+      "بازگشت به گردونهٔ پیش‌فرض A1",
+      "همهٔ جوایز، رنگ‌ها و چیدمان فعلی گردونه با گردونهٔ استاندارد A1 (۱۹ بخش شاد و رنگی) " +
+      "جایگزین می‌شود. فاکتورها و نتیجهٔ بازی مشتری‌ها حذف نمی‌شود.",
+      function () {
+        return call("admin_reset_wheel", { token: state.adminToken }).then(function (r) {
+          if (r.ok) {
+            toast("گردونهٔ پیش‌فرض A1 برگردانده شد.");
+            refreshAfterWheelChange();
+          }
+          return r;
+        });
+      }
+    );
+  }
+
   function shuffleLayout() {
     if (layoutEd.shuffleBtn.disabled) return;
     layoutEd.shuffleBtn.disabled = true;
@@ -1225,6 +1249,213 @@
         });
       }
     );
+  }
+
+
+  /* =====================  Admin — Backup & restore  =====================
+     Export: one .db file with everything is saved into the phone's Download
+     folder. Restore: pick that file again (also possible on a fresh install,
+     straight from the admin setup screen). */
+  var bk = { card: null, statusEl: null, exportBtn: null, importBtn: null,
+             restoreLink: null, busy: false };
+
+  function setBackupStatus(text, cls) {
+    if (!bk.statusEl) return;
+    bk.statusEl.className = "backup-status" + (cls ? " " + cls : "");
+    bk.statusEl.textContent = text || "";
+  }
+
+  function setBackupBusy(on) {
+    bk.busy = on;
+    if (bk.exportBtn) bk.exportBtn.disabled = on;
+    if (bk.importBtn) bk.importBtn.disabled = on;
+    if (bk.restoreLink) bk.restoreLink.disabled = on;
+  }
+
+  function buildBackupCard() {
+    if (bk.card) return;
+    var anchor = $("#wheelItemList");
+    var wheelCard = anchor && (anchor.closest(".wheel-config-card") || anchor.closest(".card"));
+    if (!wheelCard) return;
+
+    var card = el("section", "card wheel-config-card");
+    card.id = "backupCard";
+    var head = el("div", "card-header-row");
+    head.appendChild(el("h3", "", "پشتیبان‌گیری از اطلاعات"));
+    card.appendChild(head);
+    card.appendChild(el("p", "wheel-hint",
+      "همهٔ اطلاعات (مشتری‌ها، نتیجهٔ بازی‌ها، جوایز، چیدمان گردونه و رمز ادمین) در یک فایل .db " +
+      "داخل پوشهٔ Download گوشی ذخیره می‌شود. بعد از نصب دوبارهٔ برنامه، همین فایل را با " +
+      "«بازیابی از فایل بکاپ» انتخاب کنید تا همه‌چیز برگردد."));
+
+    var actions = el("div", "layout-actions");
+    var exportBtn = el("button", "btn", "ذخیرهٔ بکاپ در Download");
+    exportBtn.type = "button";
+    var importBtn = el("button", "btn ghost", "بازیابی از فایل بکاپ");
+    importBtn.type = "button";
+    actions.appendChild(exportBtn);
+    actions.appendChild(importBtn);
+    card.appendChild(actions);
+
+    var statusEl = el("p", "backup-status");
+    card.appendChild(statusEl);
+
+    wheelCard.parentNode.insertBefore(card, wheelCard.nextSibling);
+    bk.card = card; bk.statusEl = statusEl;
+    bk.exportBtn = exportBtn; bk.importBtn = importBtn;
+
+    exportBtn.addEventListener("click", exportBackup);
+    importBtn.addEventListener("click", function () { startRestore(); });
+  }
+
+  // Poll the native "save as" / "pick file" screen until the user is done.
+  function pollBackupStatus(onDone) {
+    var started = Date.now();
+    (function tick() {
+      call("admin_backup_status", { token: state.adminToken }).then(function (r) {
+        if (!r.ok) { onDone(r); return; }
+        if (r.state === "waiting" && Date.now() - started < 5 * 60 * 1000) {
+          setTimeout(tick, 800);
+          return;
+        }
+        onDone(r);
+      });
+    })();
+  }
+
+  function exportBackup() {
+    if (bk.busy) return;
+    setBackupBusy(true);
+    setBackupStatus("در حال ساخت بکاپ…");
+    call("admin_backup_export", { token: state.adminToken }).then(function (r) {
+      if (!r.ok) {
+        setBackupBusy(false);
+        if (!handleAuthFailure(r)) setBackupStatus(r.error || "ذخیرهٔ بکاپ انجام نشد.", "err");
+        return;
+      }
+      if (!r.pending) {
+        setBackupBusy(false);
+        setBackupStatus("ذخیره شد: " + r.filename + " (" + (r.where || "Download") + ")", "ok");
+        toast("بکاپ در " + (r.where || "Download") + " ذخیره شد.");
+        return;
+      }
+      setBackupStatus("در صفحهٔ باز شده، «ذخیره» را بزنید (ترجیحاً پوشهٔ Download)…");
+      pollBackupStatus(function (st) {
+        setBackupBusy(false);
+        if (st.state === "saved") {
+          setBackupStatus("ذخیره شد: " + (st.name || r.filename), "ok");
+          toast("بکاپ ذخیره شد.");
+        } else if (st.state === "cancelled") {
+          setBackupStatus("ذخیره لغو شد. بکاپی ساخته نشد.", "err");
+        } else {
+          setBackupStatus(st.error || "ذخیرهٔ بکاپ انجام نشد.", "err");
+        }
+      });
+    });
+  }
+
+  // Same confirm dialog as for deletions, with its own button label.
+  function askConfirmLabeled(title, message, label, action) {
+    var btn = $("#confirmDelete"), dlg = $("#confirmDialog");
+    var original = btn.textContent;
+    btn.textContent = label;
+    function restoreLabel() {
+      btn.textContent = original;
+      dlg.removeEventListener("close", restoreLabel);
+    }
+    dlg.addEventListener("close", restoreLabel);
+    askConfirm(title, message, action);
+  }
+
+  function startRestore() {
+    if (bk.busy) return;
+    setBackupBusy(true);
+    setBackupStatus("صفحهٔ انتخاب فایل باز می‌شود… فایل بکاپ (.db) را انتخاب کنید.");
+    call("admin_backup_pick", { token: state.adminToken }).then(function (r) {
+      if (!r.ok) {
+        setBackupBusy(false);
+        if (!handleAuthFailure(r)) setBackupStatus(r.error || "انتخاب فایل انجام نشد.", "err");
+        return;
+      }
+      pollBackupStatus(function (st) {
+        setBackupBusy(false);
+        if (st.state === "picked" && st.summary) {
+          setBackupStatus("");
+          confirmRestore(st);
+        } else if (st.state === "cancelled") {
+          setBackupStatus("انتخاب فایل لغو شد.");
+        } else {
+          setBackupStatus(st.error || "فایل بکاپ خوانده نشد.", "err");
+        }
+      });
+    });
+  }
+
+  function confirmRestore(st) {
+    var sm = st.summary;
+    askConfirmLabeled(
+      "بازیابی از بکاپ",
+      "فایل «" + (st.name || "backup.db") + "» شامل " + fa(sm.customers) + " مشتری (" +
+      fa(sm.played) + " نفر بازی کرده) و " + fa(sm.prizes) + " جایزه است. " +
+      "همهٔ اطلاعات فعلی برنامه (از جمله رمز ادمین) با این فایل جایگزین می‌شود. " +
+      "قبل از آن یک نسخهٔ امن از اطلاعات فعلی داخل برنامه نگه‌داری می‌شود.",
+      "بازیابی",
+      function () {
+        return call("admin_backup_import", { token: state.adminToken }).then(function (r) {
+          if (r.ok) {
+            toast("بازیابی انجام شد. با اطلاعات ادمینِ بکاپ وارد شوید.");
+            state.adminToken = null;
+            ensureConfig(true).then(function (ok) {
+              if (ok) populateSectionOptions($("#purchaseSection"), "", false);
+            });
+            checkAdminStatus();
+          }
+          return r;
+        });
+      }
+    );
+  }
+
+  // Fresh install: "restore" right on the admin setup screen.
+  function buildRestoreLink() {
+    if (bk.restoreLink) return;
+    var form = $("#adminAuthForm");
+    if (!form || !form.parentNode) return;
+    var btn = el("button", "btn ghost restore-link", "بازیابی از فایل بکاپ (بعد از نصب مجدد)");
+    btn.type = "button";
+    btn.hidden = true;
+    btn.addEventListener("click", function () {
+      var err = $("#adminAuthError");
+      if (bk.busy) return;
+      bk.busy = true; btn.disabled = true;
+      err.textContent = "صفحهٔ انتخاب فایل باز می‌شود…";
+      call("admin_backup_pick", {}).then(function (r) {
+        if (!r.ok) {
+          bk.busy = false; btn.disabled = false;
+          err.textContent = r.error || "انتخاب فایل انجام نشد.";
+          return;
+        }
+        var started = Date.now();
+        (function tick() {
+          call("admin_backup_status", {}).then(function (st) {
+            if (st.ok && st.state === "waiting" && Date.now() - started < 5 * 60 * 1000) {
+              setTimeout(tick, 800); return;
+            }
+            bk.busy = false; btn.disabled = false;
+            if (st.ok && st.state === "picked" && st.summary) {
+              err.textContent = "";
+              confirmRestore(st);
+            } else if (st.ok && st.state === "cancelled") {
+              err.textContent = "انتخاب فایل لغو شد.";
+            } else {
+              err.textContent = st.error || "فایل بکاپ خوانده نشد.";
+            }
+          });
+        })();
+      });
+    });
+    form.parentNode.insertBefore(btn, form.nextSibling);
+    bk.restoreLink = btn;
   }
 
   /* =====================  Generic Confirm  ===================== */
