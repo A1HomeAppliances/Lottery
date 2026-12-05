@@ -1242,3 +1242,18 @@ dialog.dialog-card::backdrop {
   cursor: pointer;
 }
 .section-del:disabled { opacity: .35; cursor: default; }
+
+
+/* ---------- Admin: backup & restore ---------- */
+.backup-status {
+  margin: 10px 0 0;
+  font-size: .85rem;
+  line-height: 1.8;
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.backup-status:empty { display: none; }
+.backup-status.ok { color: #7BE08A; }
+.backup-status.err { color: var(--red); }
+.restore-link { width: 100%; margin-top: 12px; }
