@@ -9,17 +9,43 @@ condition for such an arrangement is `max_count * 2 <= total`.
 import random
 import time
 
-# Seed data — used only the very first time the `wheel_items` table is empty.
-# After that, the admin panel owns the truth; this list is never re-applied.
+# Seed data — used the very first time the `wheel_items` table is empty, and
+# by the admin panel's "reset to the A1 default wheel" button.
+# This is the standard A1 wheel: 19 bright sectors.
 DEFAULT_WHEEL_ITEMS = [
-    {"name": "سکه طلا",      "count": 1, "color": "#F2B632", "is_pooch": 0},
-    {"name": "بلور",         "count": 2, "color": "#A56BD1", "is_pooch": 0},
-    {"name": "پوچ",          "count": 3, "color": "#262B40", "color2": "#1E2336", "is_pooch": 1},
-    {"name": "کریستال",      "count": 2, "color": "#38B6F0", "is_pooch": 0},
-    {"name": "ساعت دیواری",  "count": 2, "color": "#E8605E", "is_pooch": 0},
-    {"name": "فرش",          "count": 2, "color": "#86B84A", "is_pooch": 0},
-    {"name": "تابلو فرش",    "count": 4, "color": "#C77D3A", "is_pooch": 0},
-    {"name": "جام کریستالی", "count": 6, "color": "#2BA89A", "is_pooch": 0},
+    {"name": "چینی و بلور",            "count": 2, "color": "#2EEAF2", "is_pooch": 0},
+    {"name": "کالای دیجیتال",          "count": 2, "color": "#2A45FF", "is_pooch": 0},
+    {"name": "پوچ",                    "count": 2, "color": "#262B40", "color2": "#1E2336", "is_pooch": 1},
+    {"name": "لوستر و اکسسوری",        "count": 2, "color": "#FF4B36", "is_pooch": 0},
+    {"name": "۲۰٪ تخفیف رستوران",      "count": 2, "color": "#1FA8FF", "is_pooch": 0},
+    {"name": "۲۰٪ تخفیف گذر گردشگری",  "count": 2, "color": "#4FE610", "is_pooch": 0},
+    {"name": "۵۰٪ تخفیف کارواش",       "count": 2, "color": "#1CCFE0", "is_pooch": 0},
+    {"name": "۲۰٪ تخفیف کافه",         "count": 2, "color": "#F03CF7", "is_pooch": 0},
+    {"name": "سکه طلا",                "count": 1, "color": "#FFB81F", "is_pooch": 0},
+    {"name": "تابلو فرش",              "count": 2, "color": "#F5F01A", "is_pooch": 0},
+]
+
+# The default order of the 19 sectors, clockwise from the pointer.
+DEFAULT_LAYOUT = [
+    "چینی و بلور",
+    "کالای دیجیتال",
+    "پوچ",
+    "لوستر و اکسسوری",
+    "۲۰٪ تخفیف رستوران",
+    "۲۰٪ تخفیف گذر گردشگری",
+    "۵۰٪ تخفیف کارواش",
+    "۲۰٪ تخفیف کافه",
+    "سکه طلا",
+    "۵۰٪ تخفیف کارواش",
+    "تابلو فرش",
+    "پوچ",
+    "لوستر و اکسسوری",
+    "۲۰٪ تخفیف گذر گردشگری",
+    "چینی و بلور",
+    "۲۰٪ تخفیف رستوران",
+    "۲۰٪ تخفیف کافه",
+    "کالای دیجیتال",
+    "تابلو فرش",
 ]
 
 DEFAULT_POOCH_COLORS = ("#262B40", "#1E2336")
