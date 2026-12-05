@@ -128,7 +128,14 @@
       select.appendChild(opt);
     });
 
-    select.value = (current && sections.indexOf(current) !== -1) ? current : "";
+    var wanted = (current && sections.indexOf(current) !== -1) ? current : "";
+    select.value = wanted;
+    // form.reset() restores each <option>'s default state. Mark the chosen one
+    // (the placeholder unless editing) as default, otherwise reset() would jump
+    // to the first real section ("مبلمان").
+    for (var i = 0; i < select.options.length; i++) {
+      select.options[i].defaultSelected = (select.options[i].value === wanted);
+    }
   }
 
   $("#phone").addEventListener("input", function (e) {
@@ -146,7 +153,11 @@
   });
 
   function setError(msg) { errorEl.textContent = msg || ""; }
-  function clearForm() { form.reset(); setError(""); }
+  function clearForm() {
+    form.reset();
+    populateSectionOptions($("#purchaseSection"), "", false);
+    setError("");
+  }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -400,6 +411,7 @@
       $("#statPending").textContent = fa(r.stats.total_pending);
       $("#statRate").textContent = fa(r.stats.success_rate) + "٪";
       renderPrizes(r.prizes);
+      renderSections(r.sections || []);
       renderUsers(r.users, r.page);
       renderPager(r);
     });
@@ -1146,6 +1158,73 @@
       toast("چیدمان تصادفی جدید ساخته شد.");
       refreshAfterWheelChange();
     });
+  }
+
+
+  /* =====================  Admin — Purchase sections  =====================
+     One row per purchase section with its invoice count and a delete button
+     that removes every invoice of that section (daily reset). */
+  var secCard = null, secList = null;
+
+  function buildSectionsCard() {
+    if (secCard) return true;
+    var anchor = $("#wheelItemList");
+    var wheelCard = anchor && (anchor.closest(".wheel-config-card") || anchor.closest(".card"));
+    if (!wheelCard) return false;
+
+    secCard = el("section", "card wheel-config-card");
+    secCard.id = "sectionsCard";
+    var head = el("div", "card-header-row");
+    head.appendChild(el("h3", "", "بخش‌های خرید"));
+    secCard.appendChild(head);
+    secCard.appendChild(el("p", "wheel-hint",
+      "با زدن «حذف»، همهٔ فاکتورهای ثبت‌شده برای آن بخش پاک می‌شود و آمارش صفر می‌شود. " +
+      "برای بخش‌هایی که فاکتورهایشان هر روز صفر می‌شود کاربرد دارد."));
+    secList = el("ul", "section-list");
+    secCard.appendChild(secList);
+    wheelCard.parentNode.insertBefore(secCard, wheelCard);
+    return true;
+  }
+
+  function renderSections(sections) {
+    if (!buildSectionsCard()) return;
+    secList.innerHTML = "";
+    sections.forEach(function (s) {
+      var li = el("li", "section-row");
+      li.appendChild(el("span", "section-name", s.section));
+
+      var meta = s.total
+        ? fa(s.total) + " فاکتور · " + fa(s.played) + " بازی‌شده · " + fa(s.wins) + " برنده"
+        : "بدون فاکتور";
+      li.appendChild(el("span", "section-meta", meta));
+
+      var del = el("button", "section-del", "حذف");
+      del.type = "button";
+      del.disabled = !s.total;
+      del.addEventListener("click", function () { confirmDeleteSection(s); });
+      li.appendChild(del);
+      secList.appendChild(li);
+    });
+  }
+
+  function confirmDeleteSection(s) {
+    askConfirm(
+      "حذف فاکتورهای «" + s.section + "»",
+      "همهٔ " + fa(s.total) + " فاکتور ثبت‌شده برای بخش «" + s.section + "» " +
+      "(شامل بازی‌شده‌ها و برنده‌ها) برای همیشه حذف می‌شود و آمار این بخش صفر می‌شود. " +
+      "این کار قابل بازگشت نیست.",
+      function () {
+        return call("admin_delete_section", {
+          token: state.adminToken, purchase_section: s.section
+        }).then(function (r) {
+          if (r.ok) {
+            toast(fa(r.deleted) + " فاکتور از بخش «" + s.section + "» حذف شد.");
+            fetchDashboardData();
+          }
+          return r;
+        });
+      }
+    );
   }
 
   /* =====================  Generic Confirm  ===================== */
