@@ -187,3 +187,4 @@ def delete_factor(invoice_id):
     except sqlite3.Error:
         log.exception("delete_factor failed")
         return False
+
