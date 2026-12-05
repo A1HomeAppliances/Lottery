@@ -14,13 +14,15 @@ import json
 import secrets
 import time
 from collections import Counter
+from pathlib import Path
 
 from core.config import POOCH
 from core.database import LotteryDatabase
 from core.utils import digits_only, normalize_phone
-from core.wheel import DEFAULT_POOCH_COLORS, build_arrangement
+from core.wheel import DEFAULT_LAYOUT, DEFAULT_POOCH_COLORS, build_arrangement
 from dbmanagement import dbconnect, queries
 from purchase.column import SECTIONS as PURCHASE_SECTIONS
+from services import BACKUP_PREFIX, default_services
 
 log = logging.getLogger("a1.backend")
 _rng = random.SystemRandom()
@@ -39,10 +41,13 @@ class Backend:
 
     PER_PAGE = 10
 
-    def __init__(self, database_path):
+    def __init__(self, database_path, services=None):
         dbconnect.configure(database_path)
         self.db = LotteryDatabase(database_path)
         self._lock = threading.Lock()
+        self._data_dir = Path(database_path).resolve().parent
+        # Saving to Downloads / picking a file (Android or desktop).
+        self.services = services if services is not None else default_services()
 
         # Admin Security Variables
         self._admin_sessions = set()
@@ -144,6 +149,9 @@ class Backend:
         counts = {i["name"]: i["count"] for i in items if i["count"] > 0}
 
         saved = None if reshuffle else self._load_layout()
+        if saved is None and not reshuffle:
+            # Fresh database: start from the standard A1 order.
+            saved = list(DEFAULT_LAYOUT)
         if saved is not None and counts:
             gifts = self._reconcile_layout(saved, counts)
         else:
@@ -459,6 +467,110 @@ class Backend:
         log.info("Admin deleted %s invoices of section %r", deleted, section)
         return {"ok": True, "deleted": deleted}
 
+    # ---- Admin — backup & restore ---------------------------------------
+
+    def _auth_or_fresh(self, p):
+        """Backup actions need an admin token — except on a fresh install
+        (no admin account yet), so a reinstalled app can restore its data
+        before anything is set up."""
+        return self._check_auth(p) or self.db.get_admin_config("admin_pass") is None
+
+    def _backup_work_dir(self):
+        folder = self._data_dir / "backup_tmp"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def _save_safety_copy(self):
+        """Keep the data we are about to overwrite (last 5 copies)."""
+        folder = self._data_dir / "backups"
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+        self.db.snapshot_to(folder / ("before_restore_%s.db" % stamp))
+        old = sorted(folder.glob("before_restore_*.db"))
+        for path in old[:-5]:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    def rpc_admin_backup_export(self, p):
+        """Save one .db file with ALL data into the phone's Download folder."""
+        if not self._check_auth(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+
+        work = self._backup_work_dir()
+        for leftover in work.glob("*.db"):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+
+        filename = BACKUP_PREFIX + time.strftime("%Y-%m-%d_%H-%M-%S") + ".db"
+        tmp = work / filename
+        self.db.snapshot_to(tmp)
+        info = self.db.inspect_backup(tmp)
+
+        self.services.reset()
+        result = self.services.save_backup(str(tmp), filename)
+        if result.get("ok"):
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            return {"ok": True, "pending": False, "filename": filename,
+                    "where": result.get("where", ""), **info}
+        if result.get("fallback"):
+            # Ask the user where to save with the system screen.
+            self.services.start_save_as(str(tmp), filename)
+            return {"ok": True, "pending": True, "filename": filename, **info}
+        return _fail("ذخیرهٔ بکاپ ممکن نشد: " + str(result.get("error", "")))
+
+    def rpc_admin_backup_pick(self, p):
+        if not self._auth_or_fresh(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+        self.services.work_dir = str(self._backup_work_dir())
+        self.services.start_pick()
+        return {"ok": True}
+
+    def rpc_admin_backup_status(self, p):
+        """Progress of a save-as / pick started earlier (the UI polls this)."""
+        if not self._auth_or_fresh(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+        status = dict(self.services.status())
+        if status["state"] == "picked":
+            try:
+                status["summary"] = self.db.inspect_backup(
+                    self.services.picked_path())
+            except ValueError as exc:
+                self.services.reset()
+                status.update(state="error", error=str(exc))
+        return {"ok": True, **status}
+
+    def rpc_admin_backup_import(self, p):
+        """Replace everything with the backup the user picked."""
+        if not self._auth_or_fresh(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+        path = self.services.picked_path()
+        if not path:
+            return _fail("ابتدا فایل بکاپ را انتخاب کنید.")
+
+        try:
+            self._save_safety_copy()
+        except Exception:
+            log.exception("could not keep a safety copy before restoring")
+
+        try:
+            info = self.db.restore_from(path)
+        except ValueError as exc:
+            return _fail(str(exc))
+
+        # The admin account also comes from the backup: sign everyone out.
+        self._admin_sessions.clear()
+        self._reload_wheel_cache()
+        self.services.reset()
+        log.info("Restored backup: %s", info)
+        return {"ok": True, **info}
+
     # ---- Admin CRUD — users ---------------------------------------------
 
     def rpc_admin_create_user(self, p):
@@ -589,6 +701,15 @@ class Backend:
             "ok": True,
             "duplicates": self._count_adjacent_duplicates(layout),
         }
+
+    def rpc_admin_reset_wheel(self, p):
+        """Restore the standard A1 wheel: default prizes, colors and order."""
+        if not self._check_auth(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+        self.db.reset_wheel_items()
+        self._save_layout(list(DEFAULT_LAYOUT))
+        self._reload_wheel_cache()
+        return {"ok": True}
 
     def rpc_admin_shuffle_wheel(self, p):
         if not self._check_auth(p):
