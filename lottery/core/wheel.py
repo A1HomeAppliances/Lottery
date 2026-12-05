@@ -102,3 +102,4 @@ def build_arrangement(items):
     if not counts:
         return []
     return shuffle_without_adjacent(counts)
+
