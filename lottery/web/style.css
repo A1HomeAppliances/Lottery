@@ -1209,3 +1209,36 @@ dialog.dialog-card::backdrop {
   margin-top: 12px;
 }
 .layout-actions .btn { flex: 1 1 120px; width: auto; }
+
+
+/* ---------- Admin: purchase sections ---------- */
+.section-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.section-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .08);
+}
+.section-name { font-weight: 700; flex: 0 0 auto; }
+.section-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: .8rem;
+  color: var(--muted);
+  text-align: left;
+}
+.section-del {
+  flex: 0 0 auto;
+  padding: 7px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(230, 108, 112, .5);
+  background: rgba(230, 108, 112, .12);
+  color: var(--red);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.section-del:disabled { opacity: .35; cursor: default; }
