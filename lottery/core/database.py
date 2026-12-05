@@ -359,3 +359,4 @@ class LotteryDatabase:
 
     def close(self):
         self.connection.close()
+
