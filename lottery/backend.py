@@ -435,11 +435,29 @@ class Backend:
             "ok": True,
             "stats": queries.get_stats(),
             "prizes": queries.get_prize_breakdown(),
+            "sections": queries.get_section_stats(PURCHASE_SECTIONS),
             "users": users,
             "total": total,
             "page": page,
             "per_page": self.PER_PAGE,
         }
+
+    # ---- Admin — purchase sections --------------------------------------
+
+    def rpc_admin_delete_section(self, p):
+        """Delete ALL invoices of one purchase section (daily reset)."""
+        if not self._check_auth(p):
+            return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
+
+        section, err = self._validate_purchase_section(p)
+        if err:
+            return err
+
+        deleted = queries.delete_section_users(section)
+        if deleted is None:
+            return _fail("حذف انجام نشد.")
+        log.info("Admin deleted %s invoices of section %r", deleted, section)
+        return {"ok": True, "deleted": deleted}
 
     # ---- Admin CRUD — users ---------------------------------------------
 
