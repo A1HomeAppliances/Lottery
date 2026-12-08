@@ -36,6 +36,8 @@ android.ndk = 25b
 android.ndk_path = /home/godhome/.buildozer/android/platform/android-ndk-r25b
 android.accept_sdk_license = True
 android.logcat_filters = *:S python:D
+android.skip_update = True
+android.build_tools_version = True
 
 p4a.branch = develop
 
