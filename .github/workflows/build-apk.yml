@@ -101,7 +101,20 @@ jobs:
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
-        run: buildozer -v android debug
+        run: |
+          # Pass 1: lets buildozer download its own SDK/NDK. It may fail at the
+          # "Aidl not found" check because it picks a non-existent build-tools rc.
+          buildozer -v android debug || true
+
+          # Install the real build-tools into buildozer's SDK, then build for real.
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          SDKM="$SDK/tools/bin/sdkmanager"
+          yes | "$SDKM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$SDK" "platform-tools" "build-tools;33.0.2" "platforms;android-33"
+          ls "$SDK/build-tools"
+
+          # Pass 2
+          buildozer -v android debug
 
       - name: Collect APK and checksums
         run: |
