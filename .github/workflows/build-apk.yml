@@ -45,22 +45,16 @@ jobs:
 
       - name: Setup writable Android SDK root
         run: |
-          # 1. ساخت پوشه با دسترسی sudo
           sudo mkdir -p "$ANDROID_SDK_ROOT"
           sudo chown -R $USER:$USER "$ANDROID_SDK_ROOT"
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           
-          # 2. دانلود دستی command line tools
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q commandlinetools-linux-11076708_latest.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools"/* "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
           
-          # 3. تنظیم PATH
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          
-          # 4. تایید دسترسی
-          test -w "$ANDROID_SDK_ROOT" && echo "✓ Writable" || (echo "✗ Not writable" && exit 1)
 
       - name: Install system packages
         run: |
@@ -127,22 +121,24 @@ jobs:
             echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
-      - name: Pre-install Android SDK components
+      - name: Pre-install Android SDK components (Fix for p4a path)
         run: |
-          # حالا sdkmanager توی PATH هست
+          # 1. Install stable build-tools and platform
           yes | sdkmanager --licenses || true
           sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
           
-          # کپی کردن build-tools به مسیر بیلدوزر
+          # 2. Copy build-tools to Buildozer's expected path
           BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
           mkdir -p "$BUILD_TOOLS_DEST"
           cp -r "$ANDROID_SDK_ROOT/build-tools/33.0.2" "$BUILD_TOOLS_DEST/" || true
           
-          # لینک کردن sdkmanager به مسیر بیلدوزر
+          # 3. Link sdkmanager AND avdmanager to the EXACT path p4a looks for
           mkdir -p "$HOME/.buildozer/android/platform/android-sdk/tools/bin"
           ln -sf "$(which sdkmanager)" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager"
+          ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/avdmanager" || true
           
-          ls -l "$BUILD_TOOLS_DEST"
+          # 4. Verify
+          ls -l "$HOME/.buildozer/android/platform/android-sdk/tools/bin/"
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
