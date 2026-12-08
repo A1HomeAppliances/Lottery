@@ -45,6 +45,7 @@ jobs:
       - name: Install system packages
         run: |
           sudo apt-get update
+          sudo apt-get install aidl 
           sudo apt-get install -y --no-install-recommends \
             git zip unzip autoconf automake libtool pkg-config build-essential ccache cmake \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 libffi-dev libssl-dev libltdl-dev
