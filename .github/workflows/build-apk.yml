@@ -61,9 +61,9 @@ jobs:
           path: |
             ~/.buildozer
             ${{ env.APP_DIR }}/.buildozer
-          key: buildozer-v2-${{ runner.os }}-${{ hashFiles(format('{0}/buildozer.spec', env.APP_DIR)) }}
+          key: buildozer-v3-${{ runner.os }}-${{ hashFiles(format('{0}/buildozer.spec', env.APP_DIR)) }}
           restore-keys: |
-            buildozer-v2-${{ runner.os }}-
+            buildozer-v3-${{ runner.os }}-
 
       - name: Work out the version
         id: ver
