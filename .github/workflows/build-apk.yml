@@ -1,8 +1,5 @@
 name: Build APK and Release
 
-# Push a tag like v1.5.5  ->  builds the APK and publishes a GitHub Release.
-# Push to master / main    ->  builds the APK and keeps it as a downloadable artifact.
-# "Run workflow" button    ->  same as a push to master.
 on:
   push:
     branches: [master, main]
@@ -11,14 +8,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write          # needed to create the Release
+  contents: write
 
 concurrency:
   group: build-apk-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # Folder that contains buildozer.spec and main.py
   APP_DIR: lottery
 
 jobs:
@@ -57,7 +53,6 @@ jobs:
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
-          # Latest release on purpose: older versions reject "orientation = all".
           pip install --upgrade buildozer "cython==0.29.37" virtualenv setuptools
           buildozer --version
 
@@ -85,55 +80,39 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "spec_version=$SPEC_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building version: $VERSION"
 
-      - name: Patch buildozer.spec for CI (the file in the repo is not changed)
+      - name: Patch buildozer.spec for CI
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # A local NDK path from your own machine does not exist on the runner.
+          # Remove local NDK path
           sed -i '/^android\.ndk_path[[:space:]]*=/d' buildozer.spec
-          # Release builds: make the APK version match the git tag.
+          
+          # Force stable build-tools and API
+          echo "android.build_tools_version = 33.0.2" >> buildozer.spec
+          echo "android.api = 33" >> buildozer.spec
+          echo "android.minapi = 24" >> buildozer.spec
+          echo "android.ndk = 25b" >> buildozer.spec
+          
           if [[ "${{ steps.ver.outputs.is_release }}" == "true" ]]; then
             sed -i "s/^version[[:space:]]*=.*/version = ${{ steps.ver.outputs.version }}/" buildozer.spec
           fi
-          grep -nE '^(version|android\.(api|minapi|ndk|archs))' buildozer.spec
 
-      - name: Restore signing key (optional, keeps the same signature on every build)
-        env:
-          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+      - name: Pre-install Android SDK components (Fix for Aidl error)
         run: |
-          if [[ -n "$KEYSTORE_B64" ]]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-            echo "Using the keystore from the DEBUG_KEYSTORE_BASE64 secret."
-          else
-            echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
-          fi
+          # The CI environment needs the tools before buildozer starts
+          yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
-          SDK="$HOME/.buildozer/android/platform/android-sdk"
-          SDKMANAGER="$SDK/tools/bin/sdkmanager"
-
-          # Pass 1: buildozer downloads the Android SDK/NDK. On a fresh runner it can
-          # stop with "Aidl not found": it tries to install the preview package
-          # build-tools;38.0.0rc1, which sdkmanager cannot find, so no build-tools
-          # get installed at all.
-          if buildozer -v android debug; then
-            exit 0
-          fi
-
-          echo "::warning::Pass 1 failed. Installing a stable build-tools and retrying."
-          if [[ ! -x "$SDKMANAGER" ]]; then
-            echo "sdkmanager not found at $SDKMANAGER"; exit 1
-          fi
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0"
-          ls "$SDK/build-tools"
-
-          # Pass 2: with a real build-tools folder in place the build can continue.
-          buildozer -v android debug
+          # We use a hack to force buildozer to use the installed build-tools
+          # We override the accept_sdk_license and skip_update
+          export ACCEPT_SDK_LICENSE=1
+          export SKIP_UPDATE=1
+          
+          # Run buildozer without v to avoid log spam, but catch the error
+          buildozer android debug || buildozer android debug
 
       - name: Collect APK and checksums
         run: |
@@ -165,13 +144,7 @@ jobs:
           generate_release_notes: true
           body: |
             ## A1 Lucky Spin v${{ steps.ver.outputs.version }}
-
             ### Install
             1. Download the `.apk` file below on the Android device.
             2. Allow "Install from unknown sources" if Android asks.
             3. Open the file to install.
-
-            Updating from an older build? Open the admin panel first and use
-            **Backup**, then install the new APK over the old one.
-
-            `SHA256SUMS.txt` lets you verify the download.
