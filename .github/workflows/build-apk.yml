@@ -16,7 +16,6 @@ concurrency:
 
 env:
   APP_DIR: lottery
-  ANDROID_SDK_ROOT: /opt/android-sdk
 
 jobs:
   build:
@@ -35,27 +34,13 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11.5"
+          python-version: "3.11"
 
       - name: Set up Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Setup writable Android SDK root
-        run: |
-          sudo mkdir -p "$ANDROID_SDK_ROOT"
-          sudo chown -R $USER:$USER "$ANDROID_SDK_ROOT"
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-          
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q commandlinetools-linux-11076708_latest.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
-          mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools"/* "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
-          
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
 
       - name: Install system packages
         run: |
@@ -76,9 +61,9 @@ jobs:
           path: |
             ~/.buildozer
             ${{ env.APP_DIR }}/.buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles(format('{0}/buildozer.spec', env.APP_DIR)) }}
+          key: buildozer-v2-${{ runner.os }}-${{ hashFiles(format('{0}/buildozer.spec', env.APP_DIR)) }}
           restore-keys: |
-            buildozer-${{ runner.os }}-
+            buildozer-v2-${{ runner.os }}-
 
       - name: Work out the version
         id: ver
@@ -95,29 +80,12 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "spec_version=$SPEC_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Patch buildozer.spec for CI
+      - name: Set version for release
+        if: steps.ver.outputs.is_release == 'true'
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # Remove local NDK path and clean up existing requirements
-          sed -i '/^android\.ndk_path[[:space:]]*=/d' buildozer.spec
-          sed -i '/^requirements[[:space:]]*=/d' buildozer.spec
-          
-          # Force exact python versions for both host and target
-          echo "requirements = python3==3.11.5, hostpython3==3.11.5, sqlite3, kivy==2.3.0, pyjnius, android" >> buildozer.spec
-          
-          echo "android.build_tools_version = 33.0.2" >> buildozer.spec
-          echo "android.api = 33" >> buildozer.spec
-          echo "android.minapi = 24" >> buildozer.spec
-          echo "android.ndk = 25b" >> buildozer.spec
-          echo "android.accept_sdk_license = True" >> buildozer.spec
-          echo "android.skip_update = True" >> buildozer.spec
-          
-          if [[ "${{ steps.ver.outputs.is_release }}" == "true" ]]; then
-            sed -i "s/^version[[:space:]]*=.*/version = ${{ steps.ver.outputs.version }}/" buildozer.spec
-          fi
-          
-          echo "--- Final buildozer.spec settings ---"
-          grep -nE '^(version|requirements|android\.(api|minapi|ndk|archs|build_tools))' buildozer.spec
+          sed -i "s/^version[[:space:]]*=.*/version = ${{ steps.ver.outputs.version }}/" buildozer.spec
+          grep -n '^version' buildozer.spec
 
       - name: Restore signing key (optional)
         env:
@@ -131,27 +99,9 @@ jobs:
             echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
-      - name: Pre-install Android SDK components
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
-          
-          BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
-          mkdir -p "$BUILD_TOOLS_DEST"
-          cp -r "$ANDROID_SDK_ROOT/build-tools/33.0.2" "$BUILD_TOOLS_DEST/" || true
-          
-          mkdir -p "$HOME/.buildozer/android/platform/android-sdk/tools/bin"
-          ln -sf "$(which sdkmanager)" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager"
-          ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/avdmanager"
-          
-          ls -l "$HOME/.buildozer/android/platform/android-sdk/tools/bin/"
-
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
-        run: |
-          export ACCEPT_SDK_LICENSE=1
-          export SKIP_UPDATE=1
-          buildozer android debug || buildozer android debug
+        run: buildozer -v android debug
 
       - name: Collect APK and checksums
         run: |
