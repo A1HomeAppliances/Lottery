@@ -113,9 +113,24 @@ jobs:
 
       - name: Pre-install Android SDK components (Fix for Aidl error)
         run: |
-          # The CI environment needs the tools before buildozer starts
+          # 1. Accept licenses first
           yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          
+          # 2. Install the stable build-tools
           ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
+          
+          # 3. Copy the build-tools to the exact path Buildozer looks for
+          # Buildozer expects build-tools inside its own platform directory
+          BUILD_TOOLS_SRC="${ANDROID_HOME}/build-tools"
+          BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
+          
+          # Create the destination directory
+          mkdir -p "$BUILD_TOOLS_DEST"
+          
+          # Symlink or copy the stable build-tools to the destination
+          if [ -d "$BUILD_TOOLS_SRC/33.0.2" ]; then
+            cp -r "$BUILD_TOOLS_SRC/33.0.2" "$BUILD_TOOLS_DEST/"
+          fi
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
@@ -123,7 +138,7 @@ jobs:
           # We force buildozer to use the pre-installed SDK
           export ACCEPT_SDK_LICENSE=1
           export SKIP_UPDATE=1
-          # Run buildozer, if it fails, run it again (fix for transient network issues)
+          # Run buildozer, if it fails, run it again
           buildozer android debug || buildozer android debug
 
       - name: Collect APK and checksums
