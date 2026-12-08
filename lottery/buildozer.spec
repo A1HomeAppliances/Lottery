@@ -22,7 +22,7 @@ presplash.color = #0B0D12
 
 # KivyMD / pillow / materialyoucolor / libthorvg are no longer needed: the UI is
 # HTML now, Kivy only hosts the WebView.  sqlite3 is REQUIRED on Android.
-requirements = python3, sqlite3, kivy==2.3.1, pyjnius, android
+requirements = python3==3.11.5, sqlite3, kivy==2.3.0, pyjnius, android
 
 orientation = all
 #orientation = portrait
