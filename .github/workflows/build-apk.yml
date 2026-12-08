@@ -37,7 +37,7 @@ jobs:
           python-version: "3.11"
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -83,10 +83,10 @@ jobs:
       - name: Patch buildozer.spec for CI
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # Remove local NDK path
+          # Remove local NDK path if exists
           sed -i '/^android\.ndk_path[[:space:]]*=/d' buildozer.spec
           
-          # Force stable build-tools and API
+          # Force stable build-tools and API, skip update to prevent sdkmanager loop
           echo "android.build_tools_version = 33.0.2" >> buildozer.spec
           echo "android.api = 33" >> buildozer.spec
           echo "android.minapi = 24" >> buildozer.spec
@@ -111,34 +111,33 @@ jobs:
             echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
-      - name: Pre-install Android SDK components (Fix for Aidl error)
+      - name: Pre-install Android SDK components (Fix for sdkmanager error)
         run: |
           # 1. Accept licenses first
           yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
           
-          # 2. Install the stable build-tools
+          # 2. Install the stable build-tools and platform
           ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
           
-          # 3. Copy the build-tools to the exact path Buildozer looks for
-          # Buildozer expects build-tools inside its own platform directory
-          BUILD_TOOLS_SRC="${ANDROID_HOME}/build-tools"
+          # 3. Create the tools/bin directory in Buildozer's expected path and link sdkmanager
+          mkdir -p ~/.buildozer/android/platform/android-sdk/tools/bin
+          ln -sf ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
+          
+          # 4. Copy the build-tools to the exact path Buildozer looks for
           BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
-          
-          # Create the destination directory
           mkdir -p "$BUILD_TOOLS_DEST"
+          cp -r "${ANDROID_HOME}/build-tools/33.0.2" "$BUILD_TOOLS_DEST/"
           
-          # Symlink or copy the stable build-tools to the destination
-          if [ -d "$BUILD_TOOLS_SRC/33.0.2" ]; then
-            cp -r "$BUILD_TOOLS_SRC/33.0.2" "$BUILD_TOOLS_DEST/"
-          fi
+          # 5. Verify
+          ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --version || true
+          ls -l "$BUILD_TOOLS_DEST"
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # We force buildozer to use the pre-installed SDK
           export ACCEPT_SDK_LICENSE=1
           export SKIP_UPDATE=1
-          # Run buildozer, if it fails, run it again
+          # Run buildozer, if it fails due to transient network issues, retry once
           buildozer android debug || buildozer android debug
 
       - name: Collect APK and checksums
