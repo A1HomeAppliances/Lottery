@@ -42,6 +42,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -107,29 +110,22 @@ jobs:
             echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
-      - name: Pre-install Android SDK components (Dynamic Path Finder)
+      - name: Pre-install Android SDK components (Now with setup-android)
         run: |
-          # 1. Accept licenses first (use dynamic path finder)
-          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then echo "sdkmanager not found"; exit 1; fi
+          # حالا که setup-android رو داریم، sdkmanager توی PATH هست
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
           
-          yes | "$SDKMANAGER" --licenses || true
-          
-          # 2. Install stable build-tools
-          "$SDKMANAGER" "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
-          
-          # 3. Create the tools/bin directory in Buildozer's expected path and link sdkmanager
-          mkdir -p ~/.buildozer/android/platform/android-sdk/tools/bin
-          ln -sf "$SDKMANAGER" ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
-          
-          # 4. Copy the build-tools to the exact path Buildozer looks for
+          # کپی کردن build-tools به مسیر بیلدوزر
           BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
           mkdir -p "$BUILD_TOOLS_DEST"
-          cp -r "$SDK_ROOT/build-tools/33.0.2" "$BUILD_TOOLS_DEST/" || true
+          cp -r "$ANDROID_SDK_ROOT/build-tools/33.0.2" "$BUILD_TOOLS_DEST/" || true
           
-          # 5. Verify
-          ls -l "$BUILD_TOOLS_DEST" || true
+          # لینک کردن sdkmanager به مسیر بیلدوزر (تا بیلدوزر فکر کنه خودش نصبش کرده)
+          mkdir -p "$HOME/.buildozer/android/platform/android-sdk/tools/bin"
+          ln -sf "$(which sdkmanager)" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager"
+          
+          ls -l "$BUILD_TOOLS_DEST"
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
