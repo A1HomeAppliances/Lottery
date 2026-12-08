@@ -55,6 +55,7 @@ jobs:
           
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
 
       - name: Install system packages
         run: |
@@ -135,7 +136,7 @@ jobs:
           # 3. Link sdkmanager AND avdmanager to the EXACT path p4a looks for
           mkdir -p "$HOME/.buildozer/android/platform/android-sdk/tools/bin"
           ln -sf "$(which sdkmanager)" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager"
-          ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/avdmanager" || true
+          ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" "$HOME/.buildozer/android/platform/android-sdk/tools/bin/avdmanager"
           
           # 4. Verify
           ls -l "$HOME/.buildozer/android/platform/android-sdk/tools/bin/"
