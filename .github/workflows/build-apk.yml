@@ -45,7 +45,6 @@ jobs:
       - name: Install system packages
         run: |
           sudo apt-get update
-          sudo apt-get install aidl 
           sudo apt-get install -y --no-install-recommends \
             git zip unzip autoconf automake libtool pkg-config build-essential ccache cmake \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 libffi-dev libssl-dev libltdl-dev
@@ -92,9 +91,24 @@ jobs:
           echo "android.api = 33" >> buildozer.spec
           echo "android.minapi = 24" >> buildozer.spec
           echo "android.ndk = 25b" >> buildozer.spec
+          echo "android.accept_sdk_license = True" >> buildozer.spec
+          echo "android.skip_update = True" >> buildozer.spec
           
           if [[ "${{ steps.ver.outputs.is_release }}" == "true" ]]; then
             sed -i "s/^version[[:space:]]*=.*/version = ${{ steps.ver.outputs.version }}/" buildozer.spec
+          fi
+          grep -nE '^(version|android\.(api|minapi|ndk|archs|build_tools))' buildozer.spec
+
+      - name: Restore signing key (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Using the keystore from the DEBUG_KEYSTORE_BASE64 secret."
+          else
+            echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
       - name: Pre-install Android SDK components (Fix for Aidl error)
@@ -106,12 +120,10 @@ jobs:
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # We use a hack to force buildozer to use the installed build-tools
-          # We override the accept_sdk_license and skip_update
+          # We force buildozer to use the pre-installed SDK
           export ACCEPT_SDK_LICENSE=1
           export SKIP_UPDATE=1
-          
-          # Run buildozer without v to avoid log spam, but catch the error
+          # Run buildozer, if it fails, run it again (fix for transient network issues)
           buildozer android debug || buildozer android debug
 
       - name: Collect APK and checksums
