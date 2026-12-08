@@ -113,8 +113,17 @@ jobs:
           "$SDKM" --sdk_root="$SDK" "platform-tools" "build-tools;33.0.2" "platforms;android-33"
           ls "$SDK/build-tools"
 
-          # Pass 2
-          buildozer -v android debug
+          # Pass 2 (log saved so the real error can be shown on failure)
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Show the real error (only if build failed)
+        if: failure()
+        run: |
+          echo "=========== REAL ERROR (look here) ==========="
+          grep -n -E "Command failed|error:|Error:|ERROR|FAILED|Traceback|No matching|not found" "$RUNNER_TEMP/build.log" | grep -v -E "^[0-9]+:# +[A-Z_]+ = " | tail -40
+          echo "=========== LAST 60 LINES BEFORE ENVIRON ==========="
+          awk '/Environ:/{exit} {print}' "$RUNNER_TEMP/build.log" | tail -60
 
       - name: Collect APK and checksums
         run: |
