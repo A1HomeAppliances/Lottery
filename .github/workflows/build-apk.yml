@@ -83,17 +83,13 @@ jobs:
       - name: Patch buildozer.spec for CI
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # Remove local NDK path if exists
           sed -i '/^android\.ndk_path[[:space:]]*=/d' buildozer.spec
-          
-          # Force stable build-tools and API, skip update to prevent sdkmanager loop
           echo "android.build_tools_version = 33.0.2" >> buildozer.spec
           echo "android.api = 33" >> buildozer.spec
           echo "android.minapi = 24" >> buildozer.spec
           echo "android.ndk = 25b" >> buildozer.spec
           echo "android.accept_sdk_license = True" >> buildozer.spec
           echo "android.skip_update = True" >> buildozer.spec
-          
           if [[ "${{ steps.ver.outputs.is_release }}" == "true" ]]; then
             sed -i "s/^version[[:space:]]*=.*/version = ${{ steps.ver.outputs.version }}/" buildozer.spec
           fi
@@ -111,33 +107,35 @@ jobs:
             echo "No DEBUG_KEYSTORE_BASE64 secret: a fresh debug key will be used."
           fi
 
-      - name: Pre-install Android SDK components (Fix for sdkmanager error)
+      - name: Pre-install Android SDK components (Dynamic Path Finder)
         run: |
-          # 1. Accept licenses first
-          yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          # 1. Accept licenses first (use dynamic path finder)
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then echo "sdkmanager not found"; exit 1; fi
           
-          # 2. Install the stable build-tools and platform
-          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
+          yes | "$SDKMANAGER" --licenses || true
+          
+          # 2. Install stable build-tools
+          "$SDKMANAGER" "platform-tools" "build-tools;33.0.2" "platforms;android-33" || true
           
           # 3. Create the tools/bin directory in Buildozer's expected path and link sdkmanager
           mkdir -p ~/.buildozer/android/platform/android-sdk/tools/bin
-          ln -sf ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
+          ln -sf "$SDKMANAGER" ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
           
           # 4. Copy the build-tools to the exact path Buildozer looks for
           BUILD_TOOLS_DEST="$HOME/.buildozer/android/platform/android-sdk/build-tools"
           mkdir -p "$BUILD_TOOLS_DEST"
-          cp -r "${ANDROID_HOME}/build-tools/33.0.2" "$BUILD_TOOLS_DEST/"
+          cp -r "$SDK_ROOT/build-tools/33.0.2" "$BUILD_TOOLS_DEST/" || true
           
           # 5. Verify
-          ~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --version || true
-          ls -l "$BUILD_TOOLS_DEST"
+          ls -l "$BUILD_TOOLS_DEST" || true
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
           export ACCEPT_SDK_LICENSE=1
           export SKIP_UPDATE=1
-          # Run buildozer, if it fails due to transient network issues, retry once
           buildozer android debug || buildozer android debug
 
       - name: Collect APK and checksums
