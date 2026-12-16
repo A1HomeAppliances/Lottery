@@ -30,7 +30,7 @@
 }
 .brand h1 {
   display: block;                      /* was inline-flex for the old "A1" chip */
-  font-size: clamp(1.2rem, 4vh, 2.1rem);
+  font-size: clamp(1.45rem, 5vh, 2.5rem);
 }
 
 /* ---------- Login: landscape phones / tablets -> two columns ----------
