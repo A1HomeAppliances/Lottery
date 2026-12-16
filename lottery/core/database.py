@@ -198,7 +198,7 @@ class LotteryDatabase:
         return self.connection.execute(
             """
             SELECT factorID, username, first_name, last_name,
-                   phone, lottery_check, prize, purchase_section
+                   phone, lottery_check, prize, played_at, purchase_section
             FROM lottery
             WHERE factorID = ?
             """,
