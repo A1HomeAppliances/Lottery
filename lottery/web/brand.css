@@ -49,7 +49,7 @@
     row-gap: 6px;
   }
   .login > .form  { grid-area: form; }
-  .login > .foot  { grid-area: foot; }
+  .login > .foot  { grid-area: foot; display: block; }  /* style.css hides .foot below 620px height */
   .login > .brand { grid-area: brand; align-self: center; }
   .brand-lockup {
     width: min(100%, 420px);
