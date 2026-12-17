@@ -494,20 +494,20 @@ class Backend:
                 pass
 
     def rpc_admin_backup_export(self, p):
-        """Save one .db file with ALL data into the phone's Download folder."""
+        """Save one .json file with ALL data into the phone's Download folder."""
         if not self._check_auth(p):
             return _fail("دسترسی غیرمجاز. لطفاً دوباره وارد شوید.")
 
         work = self._backup_work_dir()
-        for leftover in work.glob("*.db"):
+        for leftover in list(work.glob("*.db")) + list(work.glob("*.json")):
             try:
                 leftover.unlink()
             except OSError:
                 pass
 
-        filename = BACKUP_PREFIX + time.strftime("%Y-%m-%d_%H-%M-%S") + ".db"
+        filename = BACKUP_PREFIX + time.strftime("%Y-%m-%d_%H-%M-%S") + ".json"
         tmp = work / filename
-        self.db.snapshot_to(tmp)
+        self.db.export_json(tmp)
         info = self.db.inspect_backup(tmp)
 
         self.services.reset()
@@ -543,6 +543,7 @@ class Backend:
                     self.services.picked_path())
             except ValueError as exc:
                 self.services.reset()
+                self.services.skip_auto = True   # next try: let the user choose
                 status.update(state="error", error=str(exc))
         return {"ok": True, **status}
 
