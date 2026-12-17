@@ -7,7 +7,7 @@
 Customers enter their details and invoice number, spin a physics-based prize wheel,
 and see what they won — while the store manages everything from a built-in admin panel.
 
-![Version](https://img.shields.io/badge/version-1.6.1-E8B85A?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-1.6.5-E8B85A?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
