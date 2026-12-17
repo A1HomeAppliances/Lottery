@@ -2,11 +2,18 @@
 # A1 Lucky Spin — SQLite persistence layer
 # ---------------------------------------------------------------------------
 
+import json
 import os
 import sqlite3
+import time
 
 from core.config import POOCH
 from core.wheel import DEFAULT_POOCH_COLORS, DEFAULT_WHEEL_ITEMS
+
+
+SQLITE_MAGIC = b"SQLite format 3\x00"
+BACKUP_FORMAT = "a1-luckyspin-backup"
+BAD_FILE = "این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست."
 
 
 class LotteryDatabase:
@@ -100,6 +107,20 @@ class LotteryDatabase:
         if not os.path.isfile(str(path)):
             raise ValueError("فایل انتخاب‌شده پیدا نشد.")
         try:
+            with open(str(path), "rb") as fh:
+                head = fh.read(len(SQLITE_MAGIC))
+        except OSError:
+            raise ValueError("فایل انتخاب‌شده خوانده نشد.")
+        if head != SQLITE_MAGIC:                      # JSON backup
+            data = LotteryDatabase._read_json_backup(path)
+            lottery = data["lottery"]
+            return {
+                "customers": len(lottery),
+                "played": sum(1 for r in lottery
+                              if isinstance(r, dict) and r.get("lottery_check") == 1),
+                "prizes": len(data.get("wheel_items") or []),
+            }
+        try:
             conn = sqlite3.connect(str(path))
         except sqlite3.Error:
             raise ValueError("فایل انتخاب‌شده باز نشد.")
@@ -125,9 +146,93 @@ class LotteryDatabase:
         finally:
             conn.close()
 
+    # --- JSON backup (the format the app writes now) ----------------------
+
+    def export_json(self, dest_path):
+        """Write ALL data (customers, prizes, wheel layout, admin account)
+        into one readable JSON file."""
+        self.connection.commit()
+        run = self.connection.execute
+        data = {
+            "format": BACKUP_FORMAT,
+            "version": 1,
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "lottery": [dict(r) for r in run("SELECT * FROM lottery ORDER BY factorID")],
+            "wheel_items": [dict(r) for r in run(
+                "SELECT * FROM wheel_items ORDER BY sort_order, id")],
+            "admin_config": {r["key"]: r["value"] for r in run(
+                "SELECT key, value FROM admin_config")},
+        }
+        part = str(dest_path) + ".part"
+        with open(part, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=1)
+        os.replace(part, str(dest_path))
+
+    @staticmethod
+    def _read_json_backup(path):
+        try:
+            with open(str(path), "r", encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            raise ValueError(BAD_FILE)
+        if (not isinstance(data, dict) or data.get("format") != BACKUP_FORMAT
+                or not isinstance(data.get("lottery"), list)):
+            raise ValueError(BAD_FILE)
+        return data
+
+    def _restore_json(self, data):
+        corrupt = ValueError("فایل بکاپ آسیب دیده است.")
+        try:
+            lottery = []
+            for r in data["lottery"]:
+                lottery.append((
+                    int(r["factorID"]), r.get("username"), r.get("first_name"),
+                    r.get("last_name"), r.get("phone"),
+                    int(r.get("lottery_check") or 0), r.get("prize") or POOCH,
+                    r.get("played_at"), r.get("purchase_section") or "",
+                ))
+            wheel = []
+            for r in data.get("wheel_items") or []:
+                wheel.append((
+                    r.get("id"), r["name"], int(r.get("count") or 1),
+                    r.get("color"), r.get("color2"),
+                    int(r.get("is_pooch") or 0), int(r.get("sort_order") or 0),
+                ))
+            config = [(str(k), v if v is None else str(v))
+                      for k, v in (data.get("admin_config") or {}).items()]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise corrupt
+
+        self.connection.commit()
+        try:
+            with self.connection:          # all or nothing
+                run = self.connection.execute
+                run("DELETE FROM lottery")
+                run("DELETE FROM wheel_items")
+                run("DELETE FROM admin_config")
+                self.connection.executemany(
+                    "INSERT OR REPLACE INTO lottery (factorID, username, first_name, "
+                    "last_name, phone, lottery_check, prize, played_at, "
+                    "purchase_section) VALUES (?,?,?,?,?,?,?,?,?)", lottery)
+                self.connection.executemany(
+                    "INSERT OR REPLACE INTO wheel_items (id, name, count, color, "
+                    "color2, is_pooch, sort_order) VALUES (?,?,?,?,?,?,?)", wheel)
+                self.connection.executemany(
+                    "INSERT OR REPLACE INTO admin_config (key, value) VALUES (?,?)",
+                    config)
+        except sqlite3.Error:
+            raise corrupt
+
     def restore_from(self, path):
-        """Replace ALL data with the contents of the backup file at `path`."""
+        """Replace ALL data with the contents of the backup file at `path`
+        (JSON backup, or an old SQLite .db backup)."""
         info = self.inspect_backup(path)           # raises ValueError
+        with open(str(path), "rb") as fh:
+            is_sqlite = fh.read(len(SQLITE_MAGIC)) == SQLITE_MAGIC
+        if not is_sqlite:
+            self._restore_json(self._read_json_backup(path))
+            self._prepare()
+            return info
         src = sqlite3.connect(str(path))
         try:
             self.connection.commit()
