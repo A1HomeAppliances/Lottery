@@ -1253,7 +1253,7 @@
 
 
   /* =====================  Admin — Backup & restore  =====================
-     Export: one .db file with everything is saved into the phone's Download
+     Export: one .json file with everything is saved into the phone's Download
      folder. Restore: pick that file again (also possible on a fresh install,
      straight from the admin setup screen). */
   var bk = { card: null, statusEl: null, exportBtn: null, importBtn: null,
@@ -1284,7 +1284,7 @@
     head.appendChild(el("h3", "", "پشتیبان‌گیری از اطلاعات"));
     card.appendChild(head);
     card.appendChild(el("p", "wheel-hint",
-      "همهٔ اطلاعات (مشتری‌ها، نتیجهٔ بازی‌ها، جوایز، چیدمان گردونه و رمز ادمین) در یک فایل .db " +
+      "همهٔ اطلاعات (مشتری‌ها، نتیجهٔ بازی‌ها، جوایز، چیدمان گردونه و رمز ادمین) در یک فایل بکاپ (JSON) " +
       "داخل پوشهٔ Download گوشی ذخیره می‌شود. بعد از نصب دوبارهٔ برنامه، همین فایل را با " +
       "«بازیابی از فایل بکاپ» انتخاب کنید تا همه‌چیز برگردد."));
 
@@ -1370,7 +1370,7 @@
   function startRestore() {
     if (bk.busy) return;
     setBackupBusy(true);
-    setBackupStatus("صفحهٔ انتخاب فایل باز می‌شود… فایل بکاپ (.db) را انتخاب کنید.");
+    setBackupStatus("در حال جستجوی فایل بکاپ در پوشهٔ Download…");
     call("admin_backup_pick", { token: state.adminToken }).then(function (r) {
       if (!r.ok) {
         setBackupBusy(false);
@@ -1395,7 +1395,7 @@
     var sm = st.summary;
     askConfirmLabeled(
       "بازیابی از بکاپ",
-      "فایل «" + (st.name || "backup.db") + "» شامل " + fa(sm.customers) + " مشتری (" +
+      "فایل «" + (st.name || "backup.json") + "» شامل " + fa(sm.customers) + " مشتری (" +
       fa(sm.played) + " نفر بازی کرده) و " + fa(sm.prizes) + " جایزه است. " +
       "همهٔ اطلاعات فعلی برنامه (از جمله رمز ادمین) با این فایل جایگزین می‌شود. " +
       "قبل از آن یک نسخهٔ امن از اطلاعات فعلی داخل برنامه نگه‌داری می‌شود.",
@@ -1428,7 +1428,7 @@
       var err = $("#adminAuthError");
       if (bk.busy) return;
       bk.busy = true; btn.disabled = true;
-      err.textContent = "صفحهٔ انتخاب فایل باز می‌شود…";
+      err.textContent = "در حال جستجوی فایل بکاپ در پوشهٔ Download…";
       call("admin_backup_pick", {}).then(function (r) {
         if (!r.ok) {
           bk.busy = false; btn.disabled = false;
