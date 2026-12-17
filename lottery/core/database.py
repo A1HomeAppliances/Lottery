@@ -11,6 +11,7 @@ from core.config import POOCH
 from core.wheel import DEFAULT_POOCH_COLORS, DEFAULT_WHEEL_ITEMS
 
 
+
 SQLITE_MAGIC = b"SQLite format 3\x00"
 BACKUP_FORMAT = "a1-luckyspin-backup"
 BAD_FILE = "این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست."
