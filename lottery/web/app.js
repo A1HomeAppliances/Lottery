@@ -237,7 +237,13 @@
           $("#adminSetupSection").hidden = true;
           $("#adminAuthBtn").textContent = "ورود";
         }
-        if (bk.restoreLink) bk.restoreLink.hidden = !!r.initialized;
+        bk.initialized = !!r.initialized;
+        if (bk.restoreLink) {
+          bk.restoreLink.hidden = false;
+          bk.restoreLink.textContent = r.initialized
+            ? "بازیابی از فایل بکاپ (با نام کاربری و رمز ادمین فعلی)"
+            : "بازیابی از فایل بکاپ (بعد از نصب مجدد)";
+        }
         show("admin-login");
         $("#adminUser").value = "";
         $("#adminPass").value = "";
@@ -1257,7 +1263,7 @@
      folder. Restore: pick that file again (also possible on a fresh install,
      straight from the admin setup screen). */
   var bk = { card: null, statusEl: null, exportBtn: null, importBtn: null,
-             restoreLink: null, busy: false };
+             restoreLink: null, busy: false, initialized: false };
 
   function setBackupStatus(text, cls) {
     if (!bk.statusEl) return;
@@ -1427,31 +1433,54 @@
     btn.addEventListener("click", function () {
       var err = $("#adminAuthError");
       if (bk.busy) return;
-      bk.busy = true; btn.disabled = true;
-      err.textContent = "در حال جستجوی فایل بکاپ در پوشهٔ Download…";
-      call("admin_backup_pick", {}).then(function (r) {
-        if (!r.ok) {
+
+      // Pick + preview + restore. `token` is null on a fresh install
+      // (no admin yet), otherwise the session we just logged in with.
+      function run(token) {
+        bk.busy = true; btn.disabled = true;
+        state.adminToken = token;
+        err.textContent = "در حال جستجوی فایل بکاپ در پوشهٔ Download…";
+        function done(msg) {
           bk.busy = false; btn.disabled = false;
-          err.textContent = r.error || "انتخاب فایل انجام نشد.";
-          return;
+          if (msg !== null) { err.textContent = msg; state.adminToken = null; }
         }
-        var started = Date.now();
-        (function tick() {
-          call("admin_backup_status", {}).then(function (st) {
-            if (st.ok && st.state === "waiting" && Date.now() - started < 5 * 60 * 1000) {
-              setTimeout(tick, 800); return;
-            }
-            bk.busy = false; btn.disabled = false;
-            if (st.ok && st.state === "picked" && st.summary) {
-              err.textContent = "";
-              confirmRestore(st);
-            } else if (st.ok && st.state === "cancelled") {
-              err.textContent = "انتخاب فایل لغو شد.";
-            } else {
-              err.textContent = st.error || "فایل بکاپ خوانده نشد.";
-            }
-          });
-        })();
+        call("admin_backup_pick", { token: token }).then(function (r) {
+          if (!r.ok) { done(r.error || "انتخاب فایل انجام نشد."); return; }
+          var started = Date.now();
+          (function tick() {
+            call("admin_backup_status", { token: token }).then(function (st) {
+              if (st.ok && st.state === "waiting" && Date.now() - started < 5 * 60 * 1000) {
+                setTimeout(tick, 800); return;
+              }
+              if (st.ok && st.state === "picked" && st.summary) {
+                err.textContent = "";
+                done(null);
+                confirmRestore(st);
+              } else if (st.ok && st.state === "cancelled") {
+                done("انتخاب فایل لغو شد.");
+              } else {
+                done(st.error || "فایل بکاپ خوانده نشد.");
+              }
+            });
+          })();
+        });
+      }
+
+      if (!bk.initialized) { run(null); return; }
+
+      // The app already has an admin: restoring overwrites everything, so
+      // ask for the current admin username + password first.
+      var user = $("#adminUser").value.trim();
+      var pass = $("#adminPass").value;
+      if (!user || !pass) {
+        err.textContent = "اول نام کاربری و رمز ادمین فعلی را بنویسید، بعد «بازیابی» را بزنید.";
+        return;
+      }
+      bk.busy = true; btn.disabled = true; err.textContent = "";
+      call("admin_login", { username: user, password: pass }).then(function (r) {
+        bk.busy = false; btn.disabled = false;
+        if (!r.ok) { err.textContent = r.error; return; }
+        run(r.token);
       });
     });
     form.parentNode.insertBefore(btn, form.nextSibling);
