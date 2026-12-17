@@ -7,7 +7,7 @@
 Customers enter their details and invoice number, spin a physics-based prize wheel,
 and see what they won — while the store manages everything from a built-in admin panel.
 
-![Version](https://img.shields.io/badge/version-1.5.5-E8B85A?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-1.6.1-E8B85A?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
@@ -20,7 +20,7 @@ and see what they won — while the store manages everything from a built-in adm
 ## 📑 Table of Contents
 
 - [Overview](#-overview)
-- [What's New in 1.5.5](#-whats-new-in-155)
+- [What's New in 1.6.1](#-whats-new-in-155)
 - [Features](#-features)
 - [How It Works](#-how-it-works)
 - [Quick Start (Desktop)](#-quick-start-desktop)
@@ -52,7 +52,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 
 ---
 
-## 🆕 What's New in 1.5.5
+## 🆕 What's New in 1.6.1
 
 | | Change |
 | --- | --- |
@@ -99,7 +99,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
        │ ⋮ menu                              │
        ▼                                     ▼
  ┌────────────┐                        Play again with
- │   Admin    │                        a new invoice
+ │   Admin    │                         new invoice
  │   Panel    │
  └────────────┘
 ```
@@ -157,21 +157,42 @@ buildozer init
 ### Recommended `buildozer.spec` values
 
 ```ini
+[app]
 title = A1 Lucky Spin
 package.name = a1luckyspin
 package.domain = com.a1
-
 source.dir = .
-source.include_exts = py,html,js,css,png,jpg,svg,ttf,woff,woff2
-source.include_dirs = core,dbmanagement,purchase,web,assets
+source.include_exts = py,png,jpg,ttf,html,css,js,svg,woff2,woff
+source.exclude_dirs = bin, .buildozer, __pycache__, .git
+source.exclude_patterns = *.bak, *.log, lottery.db, *.db
+version = 1.6.1
 
-requirements = python3,kivy,pyjnius,android
-orientation = portrait
+# --- Branding (EIVAN / A1) ---
+icon.filename = %(source.dir)s/assets/brand/icon.png
+icon.adaptive_foreground.filename = %(source.dir)s/assets/brand/icon-foreground.png
+icon.adaptive_background.filename = %(source.dir)s/assets/brand/icon-background.png
+presplash.filename = %(source.dir)s/assets/brand/presplash.png
+presplash.color = #0B0D12
+
+requirements = python3,kivy==2.3.0,pyjnius,android,sqlite3
+
+orientation = all
 fullscreen = 1
-
-# Needed for old tablets (Android 7 is often 32-bit):
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE
 android.archs = arm64-v8a, armeabi-v7a
-android.minapi = 21
+
+android.api = 33
+android.minapi = 24
+android.ndk = 25b
+android.accept_sdk_license = True
+android.logcat_filters = *:S python:D
+
+p4a.branch = v2024.01.21
+
+[buildozer]
+log_level = 2
+warn_on_root = 1
+
 ```
 
 ### Build
@@ -420,7 +441,8 @@ Admin methods require a session `token` obtained from `admin_login`.
 
 ## 👤 Credits
 
-**Developer:** [CAgent_47](https://github.com/CAgent47) [Vesper](https://github.com/dev-vesper)
+**Developer:** [CAgent_47](https://github.com/CAgent47) and [Vesper](https://github.com/dev-vesper)
+
 **Built for:** A1 Home Appliances
 
 ---
