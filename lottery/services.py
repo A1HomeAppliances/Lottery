@@ -20,6 +20,15 @@ from pathlib import Path
 log = logging.getLogger("a1.services")
 
 BACKUP_PREFIX = "A1_LuckySpin_backup_"
+BACKUP_EXTS = (".json", ".db")          # .db = older backups, still accepted
+
+
+def is_backup_name(name):
+    return bool(name) and name.startswith(BACKUP_PREFIX) and name.lower().endswith(BACKUP_EXTS)
+
+
+def mime_for(filename):
+    return "application/json" if filename.lower().endswith(".json") else "application/octet-stream"
 
 
 class BackupServices:
@@ -27,13 +36,14 @@ class BackupServices:
 
     def __init__(self):
         self.work_dir = None     # app-private folder for temporary copies
+        self.skip_auto = False   # next pick: skip auto-detect, open the picker
         self.reset()
 
     def _picked_copy_path(self):
         """Where a picked backup is copied to (never the shared /tmp)."""
         folder = self.work_dir or tempfile.gettempdir()
         os.makedirs(folder, exist_ok=True)
-        return os.path.join(str(folder), "a1_restore_pick.db")
+        return os.path.join(str(folder), "a1_restore_pick.tmp")
 
     def reset(self):
         self._op = None          # "save" | "pick"
@@ -111,7 +121,7 @@ class DesktopServices(BackupServices):
         """Desktop has no file picker: use the newest backup in the folder."""
         self._begin("pick")
         candidates = sorted(
-            self.folder.glob(BACKUP_PREFIX + "*.db"),
+            (p for p in self.folder.glob(BACKUP_PREFIX + "*") if is_backup_name(p.name)),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         ) if self.folder.is_dir() else []
@@ -208,7 +218,7 @@ class AndroidServices(BackupServices):
         Downloads = self._autoclass("android.provider.MediaStore$Downloads")
         values = ContentValues()
         values.put("_display_name", filename)
-        values.put("mime_type", "application/octet-stream")
+        values.put("mime_type", mime_for(filename))
         values.put("relative_path", "Download/")
         uri = self._resolver().insert(Downloads.EXTERNAL_CONTENT_URI, values)
         if uri is None:
@@ -244,16 +254,105 @@ class AndroidServices(BackupServices):
         Intent = self._Intent
         intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
         intent.addCategory(Intent.CATEGORY_OPENABLE)
-        intent.setType("application/octet-stream")
+        intent.setType(mime_for(filename))
         intent.putExtra(Intent.EXTRA_TITLE, filename)
         self._launch(intent, self.REQ_SAVE)
 
     def start_pick(self):
+        """Restore: first look for the newest A1 backup in the Download
+        folder by itself; only if none is found open the system picker."""
         self._begin("pick")
+        if self.skip_auto:               # last auto-found file was unusable
+            self.skip_auto = False
+            self._open_picker()
+            return
+        try:
+            from android.permissions import (
+                Permission, check_permission, request_permissions)
+            perm = Permission.READ_EXTERNAL_STORAGE
+            if self._sdk <= 32 and not check_permission(perm):
+                # Continue after the user answers (also fires if denied).
+                request_permissions(
+                    [perm], lambda perms, grants: self._auto_pick_or_picker())
+                return
+        except Exception:
+            log.exception("storage permission request failed")
+        self._auto_pick_or_picker()
+
+    def _auto_pick_or_picker(self):
+        try:
+            found = self._auto_pick()
+        except Exception:
+            log.exception("auto-detect of the backup failed")
+            found = False
+        if not found:
+            self._open_picker()
+
+    def _auto_pick(self):
+        """Copy the newest A1_LuckySpin_backup_* (.json / .db) from Download into the
+        app. Returns True if one was found."""
+        dest = self._picked_copy_path()
+
+        if self._sdk >= 29:
+            try:
+                uri = self._find_in_mediastore()
+                if uri is not None:
+                    self._copy_from_uri(uri, dest)
+                    self._finish("picked", name=self._display_name(uri, "backup.json"),
+                                 path=dest)
+                    return True
+            except Exception:
+                log.exception("MediaStore search failed")
+
+        try:
+            Environment = self._autoclass("android.os.Environment")
+            folder = Path(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS).getAbsolutePath())
+            candidates = sorted(
+                (p for p in folder.glob(BACKUP_PREFIX + "*") if is_backup_name(p.name)),
+                key=lambda p: p.stat().st_mtime, reverse=True)
+        except Exception:
+            log.exception("Download folder scan failed")
+            candidates = []
+        for chosen in candidates:
+            try:
+                shutil.copyfile(chosen, dest)
+            except OSError:
+                continue
+            self._finish("picked", name=chosen.name, path=dest)
+            return True
+        return False
+
+    def _find_in_mediastore(self):
+        Downloads = self._autoclass("android.provider.MediaStore$Downloads")
+        ContentUris = self._autoclass("android.content.ContentUris")
+        base = Downloads.EXTERNAL_CONTENT_URI
+        cursor = self._resolver().query(
+            base, ["_id", "_display_name"], "_display_name LIKE ?",
+            [BACKUP_PREFIX + "%"], "date_modified DESC")
+        if cursor is None:
+            return None
+        try:
+            while cursor.moveToNext():
+                name = cursor.getString(1)
+                if is_backup_name(name):
+                    return ContentUris.withAppendedId(base, cursor.getLong(0))
+        finally:
+            cursor.close()
+        return None
+
+    def _open_picker(self):
         Intent = self._Intent
         intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         intent.setType("*/*")
+        try:                              # open the picker inside Download
+            DocumentsContract = self._autoclass("android.provider.DocumentsContract")
+            initial = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Download")
+            intent.putExtra("android.provider.extra.INITIAL_URI", initial)
+        except Exception:
+            log.exception("could not set the picker start folder")
         self._launch(intent, self.REQ_PICK)
 
     def _launch(self, intent, code):
@@ -283,7 +382,7 @@ class AndroidServices(BackupServices):
             else:
                 dest = self._picked_copy_path()
                 self._copy_from_uri(uri, dest)
-                self._finish("picked", name=self._display_name(uri, "backup.db"),
+                self._finish("picked", name=self._display_name(uri, "backup.json"),
                              path=dest)
         except Exception as exc:
             log.exception("system picker result failed")
