@@ -20,7 +20,7 @@ and see what they won — while the store manages everything from a built-in adm
 ## 📑 Table of Contents
 
 - [Overview](#-overview)
-- [What's New in 1.6.1](#-whats-new-in-155)
+- [What's New in 1.6.5](#-whats-new-in-155)
 - [Features](#-features)
 - [How It Works](#-how-it-works)
 - [Quick Start (Desktop)](#-quick-start-desktop)
@@ -52,7 +52,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 
 ---
 
-## 🆕 What's New in 1.6.1
+## 🆕 What's New in 1.6.5
 
 | | Change |
 | --- | --- |
