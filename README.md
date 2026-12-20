@@ -7,7 +7,7 @@
 Customers enter their details and invoice number, spin a physics-based prize wheel,
 and see what they won — while the store manages everything from a built-in admin panel.
 
-![Version](https://img.shields.io/badge/version-1.6.6-E8B85A?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-1.6.9-E8B85A?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
@@ -20,7 +20,7 @@ and see what they won — while the store manages everything from a built-in adm
 ## 📑 Table of Contents
 
 - [Overview](#-overview)
-- [What's New in 1.6.6](#-whats-new-in-166)
+- [What's New in 1.6.9](#-whats-new-in-166)
 - [Features](#-features)
 - [How It Works](#-how-it-works)
 - [Quick Start (Desktop)](#-quick-start-desktop)
@@ -54,7 +54,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 
 ---
 
-## 🆕 What's New in 1.6.6
+## 🆕 What's New in 1.6.9
 
 | | Change |
 | --- | --- |
@@ -64,7 +64,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 | 🐛 **Editing played customers fixed** | Editing a customer who had already played failed with a generic error. It now saves correctly. |
 | 📐 **Landscape layout** | The developer credit on the login screen is now visible in landscape mode too. |
 | 🔠 **Bigger login title** | The "Lucky Wheel" title under the logo is slightly larger and easier to see. |
-| 🚀 **Release workflow fixed** | The APK is now attached to the GitHub Release for tags with or without a `v` prefix (`v1.6.5` or `1.6.5`). |
+| 🚀 **Release workflow fixed** | The APK is now attached to the GitHub Release for tags with or without a `v` prefix (`v1.6.9` or `1.6.9`). |
 
 ---
 
@@ -174,7 +174,7 @@ source.dir = .
 source.include_exts = py,png,jpg,ttf,html,css,js,svg,woff2,woff
 source.exclude_dirs = bin, .buildozer, __pycache__, .git
 source.exclude_patterns = *.bak, *.log, lottery.db, *.db
-version = 1.6.6
+version = 1.6.9
 
 # --- Branding (EIVAN / A1) ---
 icon.filename = %(source.dir)s/assets/brand/icon.png
@@ -230,13 +230,13 @@ The workflow `.github/workflows/build-apk.yml` builds the APK on every push and 
 | Trigger | Result |
 | --- | --- |
 | Push to `main` / `master` | APK is built and stored as a workflow **artifact** (30 days) |
-| Push of a tag such as `v1.6.6` or `1.6.6` | APK is built and **attached to a GitHub Release** with checksums |
+| Push of a tag such as `v1.6.9` or `1.6.9` | APK is built and **attached to a GitHub Release** with checksums |
 | Manual run (`workflow_dispatch`) | Same as a normal push |
 
 To publish a release:
 
 1. Make sure **Settings → Actions → General → Workflow permissions** allows **read and write**.
-2. Create a release with **Publish release** (not a draft) and a tag like `v1.6.6`.
+2. Create a release with **Publish release** (not a draft) and a tag like `v1.6.9`.
 3. Wait for the workflow to finish: the release gets `A1-Lucky-Spin-<version>.apk` and `SHA256SUMS.txt`.
 
 > The tag is also used as the app version: the workflow writes it into `buildozer.spec` before building.
@@ -512,10 +512,10 @@ Admin methods require a session `token` obtained from `admin_login`.
 | *Failed to extract private data* on launch | Free up storage, uninstall the old version, reinstall; build with `armeabi-v7a` for 32-bit systems |
 | Changes in the admin panel don't show on the wheel | Make sure you're running the latest version and the same database file (desktop vs. phone use different files) |
 | `database is locked` | Fixed in 1.5.5 – update `core/database.py` and `backend.py` |
-| Editing a customer who already played says "something went wrong" | Fixed in 1.6.5 – update `core/database.py` |
+| Editing a customer who already played says "something went wrong" | Fixed in 1.6.9 – update `core/database.py` |
 | Restore doesn't find the backup automatically | Android may hide files created by other apps. Pick the file in the screen that opens (it starts in Download) |
 | Restore says "this is not an A1 Lucky Spin backup" | The file is not a backup made by this app. Choose a file named `A1_LuckySpin_backup_…` |
-| The GitHub Release has no APK | Tag must be pushed (e.g. `v1.6.5` or `1.6.5`), workflow permissions must be *read and write*, and the release must be published, not a draft |
+| The GitHub Release has no APK | Tag must be pushed (e.g. `v1.6.9` or `1.6.9`), workflow permissions must be *read and write*, and the release must be published, not a draft |
 | Can't type in fields on Linux desktop (Kivy builds) | Disable the problematic mouse provider: `Config.set('input', 'mouse', 'mouse,disable_multitouch')` |
 | Allow a test invoice to be played again | `UPDATE lottery SET lottery_check = 0 WHERE factorID = <id>;` |
 
