@@ -1,0 +1,167 @@
+/* ============================================================
+   Motion layer — entrance animations, neon focus, button effects.
+   Loaded AFTER style.css and brand.css on purpose.
+   Everything here is decoration: delete this file (and its <link>)
+   and the app still works exactly as before.
+   ============================================================ */
+
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(16px) scale(.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---------- Login: things appear one after another ---------- */
+#view-login:not([hidden]) .brand {
+  animation: riseIn .7s cubic-bezier(.2,.8,.3,1) backwards;
+}
+#view-login:not([hidden]) .form > * {
+  animation: riseIn .6s cubic-bezier(.2,.8,.3,1) backwards;
+  animation-delay: calc(.18s + var(--i, 0) * .08s);
+}
+.form > :nth-child(1) { --i: 0; }
+.form > :nth-child(2) { --i: 1; }
+.form > :nth-child(3) { --i: 2; }
+.form > :nth-child(4) { --i: 3; }
+.form > :nth-child(5) { --i: 4; }
+.form > :nth-child(6) { --i: 5; }
+.form > :nth-child(7) { --i: 6; }
+#view-login:not([hidden]) .foot { animation: riseIn .6s .95s cubic-bezier(.2,.8,.3,1) backwards; }
+
+/* ---------- Fields: neon gold focus (sparks come from app.js) ---------- */
+.field > span { transition: color .2s ease, text-shadow .2s ease; }
+.field:focus-within > span {
+  color: var(--gold-light);
+  text-shadow: 0 0 10px rgba(232, 184, 90, .45);
+}
+
+.field input:focus,
+.field select:focus,
+.input-group:focus-within {
+  border-color: var(--gold-light);
+  animation: neonBreath 2.2s ease-in-out infinite;
+}
+@keyframes neonBreath {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(244, 209, 138, .55),
+                0 0 8px rgba(232, 184, 90, .38),
+                0 0 20px rgba(232, 184, 90, .18),
+                inset 0 0 10px rgba(232, 184, 90, .07);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(255, 226, 160, .85),
+                0 0 14px rgba(244, 209, 138, .65),
+                0 0 34px rgba(232, 184, 90, .32),
+                inset 0 0 16px rgba(232, 184, 90, .12);
+  }
+}
+
+/* Sparks canvas (created by app.js) */
+#sparks {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 4;
+}
+
+/* ---------- Purchase section: grey placeholder, white once chosen ---------- */
+#purchaseSection { transition: color .2s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+#purchaseSection:invalid { color: var(--muted-2); }
+#purchaseSection:valid   { color: #fff; }
+#purchaseSection option { color: var(--text); background: #151a25; }
+#purchaseSection option[value=""] { color: var(--muted-2); }
+
+/* ---------- Buttons ---------- */
+.btn { position: relative; overflow: hidden; }
+.btn:not(:disabled):hover { transform: translateY(-1px); }
+.btn:not(:disabled):active { transform: scale(.985); }
+
+/* soft light sweep on the gold action buttons */
+#submit:not(:disabled)::after,
+#spin:not(:disabled)::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.45) 50%, transparent 65%);
+  transform: translateX(-130%);
+  animation: btnShine 3.6s ease-in-out 1.2s infinite;
+  pointer-events: none;
+}
+@keyframes btnShine {
+  0%, 55% { transform: translateX(-130%); }
+  100%    { transform: translateX(130%); }
+}
+
+/* the spin button breathes while waiting */
+#spin:not(:disabled) { animation: spinBreath 2s ease-in-out infinite; }
+@keyframes spinBreath {
+  0%, 100% { box-shadow: var(--shadow-btn); }
+  50%      { box-shadow: 0 0 0 1px rgba(244,209,138,.6), 0 0 22px rgba(232,184,90,.5), var(--shadow-btn); }
+}
+
+/* press ripple (created by app.js) */
+.btn .ripple {
+  position: absolute; border-radius: 50%;
+  background: rgba(255, 255, 255, .38);
+  transform: scale(0); opacity: 1;
+  animation: ripple .6s ease-out forwards;
+  pointer-events: none;
+}
+.btn.ghost .ripple { background: rgba(232, 184, 90, .28); }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- Wheel screen: the entrance ---------- */
+#view-wheel:not([hidden]) .w-head { animation: riseIn .6s .1s cubic-bezier(.2,.8,.3,1) backwards; }
+#view-wheel:not([hidden]) .controls { animation: riseIn .6s .9s cubic-bezier(.2,.8,.3,1) backwards; }
+
+/* the wheel grows into place while turning; sectors pop in from app.js */
+@keyframes wheelPop {
+  from { opacity: 0; transform: scale(.55); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes wheelTurnIn {
+  from { transform: rotate(-110deg); }
+  to   { transform: rotate(0deg); }
+}
+@keyframes pointerDrop {
+  from { opacity: 0; transform: translate(-50%, -52px) scaleY(.7); }
+  to   { opacity: 1; transform: translateX(-50%); }
+}
+@keyframes hubPop {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+#view-wheel:not([hidden]) .wheel-wrap { animation: wheelPop .8s cubic-bezier(.18,.9,.25,1.1) backwards; }
+#view-wheel:not([hidden]) #wheel      { animation: wheelTurnIn 1.3s cubic-bezier(.2,.8,.2,1) backwards; }
+#view-wheel:not([hidden]) .wheel-wrap .pointer { animation: pointerDrop .7s .6s cubic-bezier(.3,1.5,.5,1) backwards; }
+#view-wheel:not([hidden]) .hub { animation: hubPop .6s .95s cubic-bezier(.2,1.5,.4,1) backwards; }
+
+/* ---------- Wheel screen: while spinning ---------- */
+#view-wheel .w-head,
+#view-wheel .controls { transition: opacity .35s ease, transform .5s ease; }
+
+/* the wheel leaves its box, so nothing may clip it */
+#view-wheel.is-spinning .wheel-layout,
+#view-wheel.is-spinning .board { overflow: visible; }
+#view-wheel.is-spinning .wheel-wrap { z-index: 6; }
+
+/* title and buttons fade away */
+#view-wheel.is-spinning .w-head   { opacity: 0; transform: translateY(-12px); pointer-events: none; }
+#view-wheel.is-spinning .controls { opacity: 0; transform: translateY(14px);  pointer-events: none; }
+
+/* the prize banner is centred on the screen, where the wheel now is */
+#view-wheel.is-spinning .prize-reveal { position: fixed; }
+
+/* ---------- Accessibility ---------- */
+@media (prefers-reduced-motion: reduce) {
+  #view-login:not([hidden]) .brand,
+  #view-login:not([hidden]) .form > *,
+  #view-login:not([hidden]) .foot,
+  #view-wheel:not([hidden]) .w-head,
+  #view-wheel:not([hidden]) .controls,
+  #view-wheel:not([hidden]) .wheel-wrap,
+  #view-wheel:not([hidden]) #wheel,
+  #view-wheel:not([hidden]) .wheel-wrap .pointer,
+  #view-wheel:not([hidden]) .hub,
+  #spin:not(:disabled),
+  #submit:not(:disabled)::after,
+  #spin:not(:disabled)::after,
+  .field input:focus, .field select:focus, .input-group:focus-within { animation: none; }
+  #sparks { display: none; }
+}
