@@ -63,9 +63,11 @@
 
   /* =====================  views  ===================== */
   var clearSparks = function () {};            // replaced by the sparks module below
+  var loginType = { start: function () {}, stop: function () {} };   // set by the typewriter below
   function show(name) {
     state.view = name;
     clearSparks();
+    if (name === "login") loginType.start(); else loginType.stop();
     document.querySelectorAll(".view").forEach(function (v) {
       v.hidden = v.dataset.view !== name;
     });
@@ -2225,6 +2227,76 @@
       raf = 0; parts = [];
       ctx.clearRect(0, 0, W || cv.width, H || cv.height);
     }
+    return { start: start, stop: stop };
+  })();
+
+  /* =====================  login typewriters  ===================== */
+  // Neon line: types, holds, erases, types again, forever.
+  // Developer line: "$ " prompt + block cursor, types, erases once, types again, then stays.
+  loginType = (function () {
+    var tagWrap = $("#tagline"), devWrap = $("#devline");
+    if (!tagWrap || !devWrap) return loginType;
+    var tagEl = tagWrap.querySelector(".tl-text"), devEl = devWrap.querySelector(".term-text");
+    var TAG = "شانس خودتو امتحان کن", DEV = "Developer: CAgent_47";
+    var token = 0, timers = [];
+
+    function later(fn, ms, my) {
+      timers.push(setTimeout(function () { if (my === token) fn(); }, ms));
+    }
+    function type(el, wrap, text, speed, done, my) {
+      var i = 0;
+      wrap.classList.add("typing");
+      (function step() {
+        if (my !== token) return;
+        el.textContent = text.slice(0, ++i);
+        if (i < text.length) later(step, speed * (0.7 + Math.random() * 0.7), my);
+        else { wrap.classList.remove("typing"); if (done) done(); }
+      })();
+    }
+    function erase(el, wrap, text, speed, done, my) {
+      var i = text.length;
+      wrap.classList.add("typing");
+      (function step() {
+        if (my !== token) return;
+        el.textContent = text.slice(0, --i);
+        if (i > 0) later(step, speed, my);
+        else { wrap.classList.remove("typing"); if (done) done(); }
+      })();
+    }
+
+    function tagLoop(my) {
+      type(tagEl, tagWrap, TAG, 95, function () {
+        later(function () {
+          erase(tagEl, tagWrap, TAG, 42, function () {
+            later(function () { tagLoop(my); }, 700, my);
+          }, my);
+        }, 3800, my);
+      }, my);
+    }
+    function devSeq(my) {
+      type(devEl, devWrap, DEV, 75, function () {
+        later(function () {
+          erase(devEl, devWrap, DEV, 32, function () {
+            later(function () { type(devEl, devWrap, DEV, 75, null, my); }, 450, my);
+          }, my);
+        }, 2600, my);
+      }, my);
+    }
+
+    function stop() {
+      token++;
+      timers.forEach(clearTimeout); timers = [];
+      tagWrap.classList.remove("typing"); devWrap.classList.remove("typing");
+    }
+    function start() {
+      stop();
+      var my = token;
+      if (reduceMotion) { tagEl.textContent = TAG; devEl.textContent = DEV; return; }
+      tagEl.textContent = ""; devEl.textContent = "";
+      later(function () { tagLoop(my); }, 900, my);
+      later(function () { devSeq(my); }, 1500, my);
+    }
+    start();
     return { start: start, stop: stop };
   })();
 
