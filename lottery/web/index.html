@@ -57,7 +57,11 @@
           <img class="brand-lockup" src="../assets/brand/logo-lockup.png"
                alt="ایوان — Eivan Home Appliances" width="1400" height="479" decoding="async" draggable="false">
           <h1>گردونه شانس</h1>
-          <p>قرعه‌کشی مشتریان</p>
+          <!-- Neon sign: types the line, holds, erases, types again (app.js) -->
+          <div class="tagline" id="tagline" role="text" aria-label="شانس خودتو امتحان کن">
+            <span class="tl-ghost" aria-hidden="true">شانس خودتو امتحان کن</span>
+            <span class="tl-live" aria-hidden="true"><span class="tl-text"></span><i class="tl-caret"></i></span>
+          </div>
         </header>
 
         <form id="form" class="card form" novalidate autocomplete="off">
@@ -93,7 +97,13 @@
           <button id="submit" class="btn" type="submit">ادامه</button>
         </form>
 
-        <p class="foot">Developer: CAgent_47</p>
+        <p class="foot">
+          <!-- Terminal prompt: "$ " + typed text + block cursor (app.js) -->
+          <span class="term" id="devline" dir="ltr" aria-label="Developer: CAgent_47">
+            <span class="term-ghost" aria-hidden="true">$ Developer: CAgent_47<i class="term-block"></i></span>
+            <span class="term-live" aria-hidden="true">$ <span class="term-text"></span><i class="term-block"></i></span>
+          </span>
+        </p>
       </div>
     </section>
 
