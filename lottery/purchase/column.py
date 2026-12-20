@@ -20,7 +20,7 @@ SECTIONS = [
     "لوستر",
     "پرده",
 ]
-
+ 
 # Kept for backwards compatibility with older imports.
 sections = SECTIONS
 
