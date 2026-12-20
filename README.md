@@ -7,7 +7,7 @@
 Customers enter their details and invoice number, spin a physics-based prize wheel,
 and see what they won — while the store manages everything from a built-in admin panel.
 
-![Version](https://img.shields.io/badge/version-1.6.5-E8B85A?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-1.6.6-E8B85A?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
@@ -20,7 +20,7 @@ and see what they won — while the store manages everything from a built-in adm
 ## 📑 Table of Contents
 
 - [Overview](#-overview)
-- [What's New in 1.6.5](#-whats-new-in-165)
+- [What's New in 1.6.6](#-whats-new-in-166)
 - [Features](#-features)
 - [How It Works](#-how-it-works)
 - [Quick Start (Desktop)](#-quick-start-desktop)
@@ -54,7 +54,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 
 ---
 
-## 🆕 What's New in 1.6.5
+## 🆕 What's New in 1.6.6
 
 | | Change |
 | --- | --- |
@@ -174,7 +174,7 @@ source.dir = .
 source.include_exts = py,png,jpg,ttf,html,css,js,svg,woff2,woff
 source.exclude_dirs = bin, .buildozer, __pycache__, .git
 source.exclude_patterns = *.bak, *.log, lottery.db, *.db
-version = 1.6.5
+version = 1.6.6
 
 # --- Branding (EIVAN / A1) ---
 icon.filename = %(source.dir)s/assets/brand/icon.png
