@@ -2240,8 +2240,13 @@
     var TAG = "شانس خودتو امتحان کن", DEV = "Developer: CAgent_47";
     var token = 0, timers = [];
 
+    var pending = 0;                              // timers still waiting to fire
     function later(fn, ms, my) {
-      timers.push(setTimeout(function () { if (my === token) fn(); }, ms));
+      pending++;
+      timers.push(setTimeout(function () {
+        pending--;
+        if (my === token) fn();
+      }, ms));
     }
     function type(el, wrap, text, speed, done, my) {
       var i = 0;
@@ -2273,19 +2278,19 @@
         }, 3800, my);
       }, my);
     }
-    function devSeq(my) {
+    function devLoop(my) {                       // forever, like the neon line
       type(devEl, devWrap, DEV, 75, function () {
         later(function () {
           erase(devEl, devWrap, DEV, 32, function () {
-            later(function () { type(devEl, devWrap, DEV, 75, null, my); }, 450, my);
+            later(function () { devLoop(my); }, 600, my);
           }, my);
-        }, 2600, my);
+        }, 3200, my);
       }, my);
     }
 
     function stop() {
       token++;
-      timers.forEach(clearTimeout); timers = [];
+      timers.forEach(clearTimeout); timers = []; pending = 0;
       tagWrap.classList.remove("typing"); devWrap.classList.remove("typing");
     }
     function start() {
@@ -2294,9 +2299,13 @@
       if (reduceMotion) { tagEl.textContent = TAG; devEl.textContent = DEV; return; }
       tagEl.textContent = ""; devEl.textContent = "";
       later(function () { tagLoop(my); }, 900, my);
-      later(function () { devSeq(my); }, 1500, my);
+      later(function () { devLoop(my); }, 1500, my);
     }
     start();
+    // Safety net: if the loops ever stop while the login screen is showing, restart them.
+    setInterval(function () {
+      if (!reduceMotion && state.view === "login" && pending === 0) start();
+    }, 4000);
     return { start: start, stop: stop };
   })();
 
