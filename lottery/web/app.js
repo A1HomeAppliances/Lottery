@@ -62,14 +62,19 @@
   }
 
   /* =====================  views  ===================== */
+  var clearSparks = function () {};            // replaced by the sparks module below
   function show(name) {
     state.view = name;
+    clearSparks();
     document.querySelectorAll(".view").forEach(function (v) {
       v.hidden = v.dataset.view !== name;
     });
     $("#app").scrollTop = 0;
     if (name !== "result") confetti.stop();
-    if (name === "wheel") requestAnimationFrame(fitWheel);
+    if (name === "wheel") requestAnimationFrame(function () {
+      fitWheel();
+      playWheelIntro();
+    });
   }
 
   /* =====================  helpers  ===================== */
@@ -1528,6 +1533,9 @@
   /* =====================  wheel drawing  ===================== */
   var wheel = $("#wheel"), wrap = $("#wheelWrap"), board = $("#board");
   var pointerEl = document.querySelector(".wheel-wrap .pointer");
+  var viewWheel = $("#view-wheel");
+  var fly = { on: false, x: 0, y: 0, s: 1, raf: 0 };   // wheel "stage" move
+  var intro = { raf: 0, id: 0, running: false };        // wheel entrance
   var CANVAS_FONT = 'Vazirmatn, "Segoe UI", Tahoma, sans-serif';
 
   function rgb(hex) {
@@ -1558,13 +1566,15 @@
     return JSON.stringify([c.gifts, c.prizeColors, c.poochColors, c.pooch]);
   }
 
-  function drawWheel() {
+  // `intro` (optional) = { elapsed, stagger, dur } in ms: sectors pop in one by one.
+  function drawWheel(intro) {
     if (!state.cfg || !state.cfg.gifts || !state.cfg.gifts.length) return;
     var size = wrap.clientWidth;
     if (size < 40) return;
     drawnSig = wheelSig();
     var dpr = Math.min(window.devicePixelRatio || 1, 3);
-    wheel.width = wheel.height = Math.round(size * dpr);
+    var px0 = Math.round(size * dpr);
+    if (wheel.width !== px0) wheel.width = wheel.height = px0;
     var ctx = wheel.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
@@ -1577,6 +1587,12 @@
     var innerAccent = outer * 0.04;
     var radius = rimInner - innerAccent;
     var top = -Math.PI / 2;
+    // 0..1 progress of sector i during the entrance (always 1 when drawing normally)
+    var reveal = function (i) {
+      if (!intro) return 1;
+      var k = (intro.elapsed - i * intro.stagger) / intro.dur;
+      return k <= 0 ? 0 : (k >= 1 ? 1 : k);
+    };
 
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,.45)";
@@ -1605,22 +1621,29 @@
     ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.fill();
 
     for (var i = 0; i < n; i++) {
+      var rk = reveal(i);
+      if (rk <= 0) continue;
+      var rr = radius * (intro ? 0.55 + 0.45 * (1 - Math.pow(1 - rk, 3)) : 1);
       var base = sectorColor(i);
-      var grad = ctx.createRadialGradient(cx, cy, radius * 0.14, cx, cy, radius);
+      var grad = ctx.createRadialGradient(cx, cy, rr * 0.14, cx, cy, rr);
       grad.addColorStop(0, shade(base, -0.20));
       grad.addColorStop(0.55, base);
       grad.addColorStop(1, shade(base, 0.10));
+      ctx.save();
+      ctx.globalAlpha = intro ? Math.min(1, rk * 2.2) : 1;
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, radius, top + i * step, top + (i + 1) * step);
+      ctx.arc(cx, cy, rr, top + i * step, top + (i + 1) * step);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
 
     ctx.strokeStyle = "rgba(255,255,255,.10)";
     ctx.lineWidth = Math.max(0.8, outer * 0.0025);
     for (i = 0; i < n; i++) {
+      if (reveal(i) < 0.5) continue;
       var a = top + i * step;
       ctx.beginPath();
       ctx.moveTo(cx + radius * 0.08 * Math.cos(a), cy + radius * 0.08 * Math.sin(a));
@@ -1633,11 +1656,14 @@
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (i = 0; i < n; i++) {
       var mid = top + (i + 0.5) * step, col = sectorColor(i);
+      var lk = reveal(i);
+      if (lk < 0.4) continue;
       ctx.save();
       ctx.translate(cx + radius * 0.66 * Math.cos(mid), cy + radius * 0.66 * Math.sin(mid));
       ctx.rotate(mid + (Math.cos(mid) < 0 ? Math.PI : 0));
       ctx.fillStyle = labelColor(col);
-      ctx.globalAlpha = gifts[i] === state.cfg.pooch ? 0.9 : 1;
+      ctx.globalAlpha = (gifts[i] === state.cfg.pooch ? 0.9 : 1) *
+                        (intro ? Math.min(1, (lk - 0.4) / 0.6) : 1);
       ctx.shadowColor = "rgba(0,0,0,.4)";
       ctx.shadowBlur = Math.max(1, fs * 0.18);
       var maxW = radius * 0.56, tw = ctx.measureText(gifts[i]).width;
@@ -1651,6 +1677,10 @@
     var pegR = outer - rimWidth * 0.5;
     var pegSize = Math.max(2.4, rimWidth * 0.24);
     for (i = 0; i < n; i++) {
+      var pk = reveal(i);
+      if (pk <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = intro ? Math.min(1, pk * 2) : 1;
       var b = top + i * step;
       var px = cx + pegR * Math.cos(b);
       var py = cy + pegR * Math.sin(b);
@@ -1664,6 +1694,7 @@
       pegGrad.addColorStop(1, "#8C6B2A");
       ctx.fillStyle = pegGrad;
       ctx.beginPath(); ctx.arc(px, py, pegSize, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
 
     ctx.strokeStyle = "rgba(255,255,255,.18)";
@@ -1672,6 +1703,14 @@
   }
 
   function fitWheel() {
+    fitWheelCore();
+    if (fly.on && !fly.raf) {            // keep the wheel centred after a resize / rotation
+      var t = flyTarget();
+      fly.x = t.x; fly.y = t.y; fly.s = t.s;
+      applyFly();
+    }
+  }
+  function fitWheelCore() {
     if (state.view !== "wheel") return;
     var cs = getComputedStyle(board);
     var w = board.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
@@ -1695,8 +1734,9 @@
   var SPIN = {
     angle: 0, velocity: 0, target: 0, duration: 0,
     v0: 0, friction: 0, elapsed: 0,
-    active: false, lastPeg: 0, lastTime: 0, raf: 0, done: null, step: 10
+    active: false, lastPeg: 0, lastTime: 0, raf: 0, done: null, step: 10, wind: 0
   };
+  var WIND_DEG = 9;
   var POINTER = { angle: 0, velocity: 0, stiffness: 620, damping: 26, maxTilt: 0.6 };
 
   function resetRotation() {
@@ -1707,15 +1747,118 @@
     POINTER.angle = 0; POINTER.velocity = 0;
     wheel.style.transform = "rotate(0deg)";
     if (pointerEl) pointerEl.style.transform = "translateX(-50%) rotate(0deg)";
+    // back to the normal (non-stage) position
+    if (fly.raf) { cancelAnimationFrame(fly.raf); fly.raf = 0; }
+    if (intro.raf) { cancelAnimationFrame(intro.raf); intro.raf = 0; }
+    fly.on = false; fly.x = 0; fly.y = 0; fly.s = 1;
+    wrap.style.transform = "";
+    viewWheel.classList.remove("is-spinning");
   }
 
   function prepareWheel() {
     $("#welcome").textContent = "خوش آمدید، " + state.name;
     statusEl.textContent = "";
-    spinBtn.disabled = false; spinBtn.textContent = "بچرخون!";
+    spinBtn.textContent = "بچرخون!";
     backBtn.disabled = false;
     state.busy = false;
     resetRotation();
+    // The spin button wakes up when the entrance animation is over.
+    var id = ++intro.id;
+    intro.running = !reduceMotion;
+    spinBtn.disabled = intro.running;
+    if (intro.running) setTimeout(function () { finishIntro(id); }, 3500);   // safety net
+  }
+
+  function finishIntro(id) {
+    if (id !== intro.id) return;
+    intro.running = false;
+    if (!state.busy && state.view === "wheel") spinBtn.disabled = false;
+  }
+
+  // Sectors appear one by one while the wheel turns into place (CSS does the rest).
+  function playWheelIntro() {
+    var id = intro.id;
+    if (!intro.running || !state.cfg || !state.cfg.gifts || !state.cfg.gifts.length) {
+      finishIntro(id); return;
+    }
+    var n = state.cfg.gifts.length;
+    var stagger = Math.min(80, 950 / n), dur = 420, delay = 160;
+    var total = (n - 1) * stagger + dur, t0 = 0;
+    if (intro.raf) cancelAnimationFrame(intro.raf);
+    drawWheel({ elapsed: -1, stagger: stagger, dur: dur });   // empty rim first, no flash
+    function frame(now) {
+      if (id !== intro.id || state.view !== "wheel") { intro.raf = 0; return; }
+      if (!t0) t0 = now;
+      var e = now - t0 - delay;
+      if (e >= total) { intro.raf = 0; drawWheel(); finishIntro(id); return; }
+      drawWheel({ elapsed: Math.max(0, e), stagger: stagger, dur: dur });
+      intro.raf = requestAnimationFrame(frame);
+    }
+    intro.raf = requestAnimationFrame(frame);
+  }
+
+  /* ---- "stage": the wheel glides to the middle of the screen while spinning ---- */
+  function flyTarget() {
+    var cs = getComputedStyle(board), br = board.getBoundingClientRect();
+    var pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+    var pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    var cx = br.left + pl + (br.width - pl - pr) / 2;
+    var cy = br.top + pt + (br.height - pt - pb) / 2;
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var size = wrap.offsetWidth || 300;
+    var s = Math.max(1, Math.min(1.3, Math.min(vw * 0.9, vh * 0.84) / size));
+    return { x: vw / 2 - cx, y: vh / 2 + 12 - cy, s: s };   // +12: room for the pointer
+  }
+  function applyFly() {
+    wrap.style.transform = (fly.x || fly.y || fly.s !== 1)
+      ? "translate3d(" + fly.x.toFixed(1) + "px," + fly.y.toFixed(1) + "px,0) scale(" + fly.s.toFixed(4) + ")"
+      : "";
+  }
+
+  // Glide to `tgt`. The pointer hangs from its hinge, so it lags behind the
+  // movement and swings back: that is what makes it look physical.
+  function flyTo(tgt, ms) {
+    return new Promise(function (resolve) {
+      if (fly.raf) cancelAnimationFrame(fly.raf);
+      var from = { x: fly.x, y: fly.y, s: fly.s };
+      var size = wrap.offsetWidth || 300;
+      var t0 = 0, prev = 0, prevVx = 0, settled = false;
+      function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+      function frame(now) {
+        if (SPIN.active) { fly.raf = 0; if (!settled) { settled = true; resolve(); } return; }
+        if (!t0) { t0 = now; prev = now; }
+        var dt = Math.min(Math.max((now - prev) / 1000, 0.001), 0.05);
+        prev = now;
+        var t = Math.min(1, (now - t0) / ms), e = ease(t);
+        var nx = from.x + (tgt.x - from.x) * e;
+        var vx = (nx - fly.x) / dt;
+        fly.x = nx;
+        fly.y = from.y + (tgt.y - from.y) * e;
+        fly.s = from.s + (tgt.s - from.s) * e;
+        applyFly();
+        POINTER.velocity -= (vx - prevVx) / size * 6;
+        prevVx = vx;
+        stepPointer(dt);
+        if (t >= 1 && !settled) { settled = true; resolve(); }
+        var pointerRest = Math.abs(POINTER.angle) < 0.002 && Math.abs(POINTER.velocity) < 0.02;
+        if (t >= 1 && pointerRest) { fly.raf = 0; return; }
+        fly.raf = requestAnimationFrame(frame);
+      }
+      fly.raf = requestAnimationFrame(frame);
+    });
+  }
+  function enterSpinStage() {
+    viewWheel.classList.add("is-spinning");
+    fly.on = true;
+    if (reduceMotion) return Promise.resolve();
+    return flyTo(flyTarget(), 850);
+  }
+  function leaveSpinStage() {
+    fly.on = false;
+    if (reduceMotion) { viewWheel.classList.remove("is-spinning"); return; }
+    flyTo({ x: 0, y: 0, s: 1 }, 600).then(function () {
+      viewWheel.classList.remove("is-spinning");
+    });
   }
 
   function stopSpin() {
@@ -1752,7 +1895,9 @@
       SPIN.angle = Math.min(SPIN.target, SPIN.v0 * t - 0.5 * SPIN.friction * t * t);
       SPIN.velocity = Math.max(0, SPIN.v0 - SPIN.friction * t);
     }
-    wheel.style.transform = "rotate(" + SPIN.angle.toFixed(2) + "deg)";
+    // the little "pull-back" from the wind-up fades out during the first 0.3 s
+    var wind = SPIN.wind ? SPIN.wind * Math.pow(Math.max(0, 1 - SPIN.elapsed / 0.3), 2) : 0;
+    wheel.style.transform = "rotate(" + (SPIN.angle + wind).toFixed(2) + "deg)";
 
     var peg = Math.floor(SPIN.angle / SPIN.step);
     if (peg > SPIN.lastPeg) {
@@ -1774,7 +1919,30 @@
     SPIN.raf = requestAnimationFrame(tickSpin);
   }
 
+  // Small pull-back before the launch, like someone loading the wheel by hand.
+  function windUp() {
+    return new Promise(function (resolve) {
+      if (reduceMotion) { resolve(); return; }
+      var t0 = 0, prev = 0, D = 260;
+      POINTER.velocity -= 1.2;
+      function f(now) {
+        if (!t0) { t0 = now; prev = now; }
+        var dt = Math.min(Math.max((now - prev) / 1000, 0.001), 0.05);
+        prev = now;
+        var t = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - t, 3);
+        wheel.style.transform = "rotate(" + (-WIND_DEG * e).toFixed(2) + "deg)";
+        stepPointer(dt);
+        if (t < 1) SPIN.raf = requestAnimationFrame(f); else { SPIN.raf = 0; resolve(); }
+      }
+      SPIN.raf = requestAnimationFrame(f);
+    });
+  }
+
   function startSpin(prizeIndex) {
+    windUp().then(function () { beginPhysics(prizeIndex); });
+  }
+
+  function beginPhysics(prizeIndex) {
     var step = 360 / state.cfg.gifts.length;
     SPIN.step = step;
 
@@ -1794,6 +1962,7 @@
     SPIN.angle = 0;
     SPIN.velocity = SPIN.v0;
     SPIN.lastTime = 0;
+    SPIN.wind = reduceMotion ? 0 : -WIND_DEG;
     SPIN.active = true;
     POINTER.angle = 0; POINTER.velocity = 0;
 
@@ -1802,11 +1971,13 @@
   }
 
   spinBtn.addEventListener("click", function () {
-    if (state.busy) return;
+    if (state.busy || intro.running) return;
     state.busy = true;
     spinBtn.disabled = true; backBtn.disabled = true;
     spinBtn.textContent = "در حال چرخش...";
     statusEl.textContent = "";
+    // buttons fade away, the wheel glides to the middle of the screen
+    var onStage = enterSpinStage();
 
     // Refresh config right before spinning, so wheel matches backend.
     call("config").then(function (cfg) {
@@ -1821,6 +1992,7 @@
         state.busy = false; backBtn.disabled = false;
         spinBtn.textContent = "استفاده‌شده";
         statusEl.textContent = r.error;
+        leaveSpinStage();
         return;
       }
 
@@ -1829,6 +2001,8 @@
         state.busy = false; backBtn.disabled = false;
         spinBtn.textContent = "دوباره";
         statusEl.textContent = "گردونه تغییر کرد. لطفاً دوباره تلاش کنید.";
+        spinBtn.disabled = false;
+        leaveSpinStage();
         return;
       }
 
@@ -1850,11 +2024,144 @@
         }, 600);
       };
 
-      startSpin(r.index);
+      onStage.then(function () { startSpin(r.index); });
     });
   });
 
   backBtn.addEventListener("click", function () { if (!state.busy) logout(); });
+
+  /* =====================  button ripple + field sparks  ===================== */
+  (function () {
+    // Press ripple on every .btn
+    document.addEventListener("pointerdown", function (e) {
+      var b = e.target.closest && e.target.closest(".btn");
+      if (!b || b.disabled || reduceMotion) return;
+      var r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6;
+      var sp = document.createElement("span");
+      sp.className = "ripple";
+      sp.style.width = sp.style.height = d + "px";
+      sp.style.left = (e.clientX - r.left - d / 2) + "px";
+      sp.style.top = (e.clientY - r.top - d / 2) + "px";
+      b.appendChild(sp);
+      setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 650);
+    }, true);
+
+    if (reduceMotion) return;
+
+    // Tiny gold sparks that run around the border of the focused field.
+    var cv = document.createElement("canvas");
+    cv.id = "sparks"; cv.setAttribute("aria-hidden", "true");
+    document.body.appendChild(cv);
+    var ctx = cv.getContext("2d"), W = 0, H = 0;
+    var target = null, parts = [], raf = 0, last = 0, lastBox = null, lastR = 12;
+    var FIELD = 'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea';
+
+    function size() {
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    size();
+    window.addEventListener("resize", size);
+
+    function boxOf(t) { return (t.closest && t.closest(".input-group")) || t; }
+
+    // point on a rounded rectangle, walking clockwise from the top-left corner
+    function onBox(x, y, w, h, r, s) {
+      r = Math.max(1, Math.min(r, w / 2, h / 2));
+      var a = Math.PI * r / 2, top = w - 2 * r, side = h - 2 * r;
+      var total = 2 * top + 2 * side + 4 * a, ang, cx, cy;
+      s = ((s % total) + total) % total;
+      if (s < top) return { x: x + r + s, y: y, nx: 0, ny: -1 };
+      s -= top;
+      if (s < a) { ang = -Math.PI / 2 + s / r; cx = x + w - r; cy = y + r;
+        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
+      s -= a;
+      if (s < side) return { x: x + w, y: y + r + s, nx: 1, ny: 0 };
+      s -= side;
+      if (s < a) { ang = s / r; cx = x + w - r; cy = y + h - r;
+        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
+      s -= a;
+      if (s < top) return { x: x + w - r - s, y: y + h, nx: 0, ny: 1 };
+      s -= top;
+      if (s < a) { ang = Math.PI / 2 + s / r; cx = x + r; cy = y + h - r;
+        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
+      s -= a;
+      if (s < side) return { x: x, y: y + h - r - s, nx: -1, ny: 0 };
+      s -= side;
+      ang = Math.PI + s / r; cx = x + r; cy = y + r;
+      return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) };
+    }
+
+    function spawn(total) {
+      var fast = Math.random() < 0.35;
+      parts.push({
+        s: Math.random() * total,
+        v: (fast ? 90 : 38) * (0.6 + Math.random() * 0.8) * (Math.random() < 0.5 ? 1 : -1),
+        out: Math.random() * 2,                       // px away from the border
+        drift: fast ? 6 + Math.random() * 10 : 0.5 + Math.random() * 2,
+        size: 1 + Math.random() * 1.2,
+        age: 0, life: 0.9 + Math.random() * 1.5,
+        tw: Math.random() * 6.28
+      });
+    }
+
+    function frame(now) {
+      var dt = Math.min((now - (last || now)) / 1000, 0.05);
+      last = now;
+      ctx.clearRect(0, 0, W, H);
+
+      var box = null;
+      if (target && document.body.contains(target)) {
+        var rc = boxOf(target).getBoundingClientRect();
+        if (rc.width > 4 && rc.height > 4) {
+          box = { left: rc.left, top: rc.top, width: rc.width, height: rc.height };
+          lastR = parseFloat(getComputedStyle(boxOf(target)).borderTopLeftRadius) || 12;
+          lastBox = box;
+          var total = 2 * (rc.width + rc.height);
+          if (parts.length < 22 && Math.random() < dt * 18) spawn(total);
+        }
+      }
+      var draw = box || lastBox;
+
+      ctx.globalCompositeOperation = "lighter";
+      for (var i = parts.length - 1; i >= 0; i--) {
+        var p = parts[i];
+        p.age += dt * (box ? 1 : 2.5);               // fade out quickly after the field loses focus
+        if (p.age >= p.life || !draw) { parts.splice(i, 1); continue; }
+        p.s += p.v * dt; p.out += p.drift * dt;
+        var alpha = Math.sin(Math.PI * p.age / p.life) * (0.65 + 0.35 * Math.sin(p.tw + p.age * 18));
+        for (var tail = 0; tail < 4; tail++) {        // short comet tail
+          var q = onBox(draw.left, draw.top, draw.width, draw.height, lastR,
+                        p.s - (p.v < 0 ? -1 : 1) * tail * 3.2);
+          ctx.beginPath();
+          ctx.fillStyle = "rgba(244,209,138," + Math.max(0, alpha * (1 - tail / 4)).toFixed(3) + ")";
+          ctx.shadowColor = "rgba(232,184,90,.9)";
+          ctx.shadowBlur = 6;
+          ctx.arc(q.x + q.nx * p.out, q.y + q.ny * p.out, p.size * (1 - tail * 0.18), 0, 6.283);
+          ctx.fill();
+        }
+      }
+      ctx.shadowBlur = 0;
+      ctx.globalCompositeOperation = "source-over";
+
+      if (target || parts.length) raf = requestAnimationFrame(frame);
+      else { raf = 0; last = 0; lastBox = null; ctx.clearRect(0, 0, W, H); }
+    }
+
+    clearSparks = function () { target = null; parts.length = 0; };
+
+    document.addEventListener("focusin", function (e) {
+      var t = e.target;
+      if (!t.matches || !t.matches(FIELD)) return;
+      target = t;
+      if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+    });
+    document.addEventListener("focusout", function (e) {
+      if (e.target === target) target = null;
+    });
+  })();
 
   /* =====================  result  ===================== */
   function showResult(prize) {
