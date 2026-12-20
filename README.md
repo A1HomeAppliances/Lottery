@@ -230,13 +230,13 @@ The workflow `.github/workflows/build-apk.yml` builds the APK on every push and 
 | Trigger | Result |
 | --- | --- |
 | Push to `main` / `master` | APK is built and stored as a workflow **artifact** (30 days) |
-| Push of a tag such as `v1.6.5` or `1.6.5` | APK is built and **attached to a GitHub Release** with checksums |
+| Push of a tag such as `v1.6.6` or `1.6.6` | APK is built and **attached to a GitHub Release** with checksums |
 | Manual run (`workflow_dispatch`) | Same as a normal push |
 
 To publish a release:
 
 1. Make sure **Settings → Actions → General → Workflow permissions** allows **read and write**.
-2. Create a release with **Publish release** (not a draft) and a tag like `v1.6.5`.
+2. Create a release with **Publish release** (not a draft) and a tag like `v1.6.6`.
 3. Wait for the workflow to finish: the release gets `A1-Lucky-Spin-<version>.apk` and `SHA256SUMS.txt`.
 
 > The tag is also used as the app version: the workflow writes it into `buildozer.spec` before building.
