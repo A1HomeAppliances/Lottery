@@ -150,39 +150,6 @@
 
 /* ---------- Login hero: logo + title that you can see from across the room ---------- */
 
-/* warm halo and slowly turning light rays behind the logo and title */
-.brand::before,
-.brand::after {
-  content: "";
-  position: absolute; z-index: -1;
-  left: 50%; top: 42%;
-  border-radius: 50%;
-  pointer-events: none;
-}
-.brand::before {
-  width: 130%; aspect-ratio: 1.25;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(closest-side, rgba(232,184,90,.30), rgba(232,184,90,.10) 55%, transparent 80%);
-  animation: haloPulse 4.8s ease-in-out infinite;
-}
-.brand::after {
-  width: 170%; aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  background: repeating-conic-gradient(from 0deg,
-              rgba(244,209,138,.20) 0deg 6deg, transparent 6deg 22deg);
-  -webkit-mask-image: radial-gradient(closest-side, #000 18%, transparent 72%);
-          mask-image: radial-gradient(closest-side, #000 18%, transparent 72%);
-  opacity: .55;
-  animation: raysSpin 60s linear infinite;
-}
-@keyframes haloPulse {
-  0%, 100% { opacity: .55; transform: translate(-50%, -50%) scale(.94); }
-  50%      { opacity: 1;   transform: translate(-50%, -50%) scale(1.06); }
-}
-@keyframes raysSpin {
-  to { transform: translate(-50%, -50%) rotate(360deg); }
-}
-
 /* logo: gentle float + golden glow breathing */
 .brand-lockup { animation: logoFloat 6s ease-in-out infinite; }
 @keyframes logoFloat {
@@ -237,7 +204,7 @@
   #spin:not(:disabled)::after,
   .field input:focus, .field select:focus, .input-group:focus-within { animation: none; }
   #sparks { display: none; }
-  .brand::before, .brand::after, .brand-lockup, .brand h1,
+  .brand-lockup, .brand h1,
   .tl-caret, .term-block { animation: none; }
   .tl-caret, .term-block { display: none; }
 }
