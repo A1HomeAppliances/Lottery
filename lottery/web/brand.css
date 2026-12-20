@@ -21,16 +21,69 @@
 }
 
 /* ---------- Login: lock-up above the title (stacked) ---------- */
+/* The hero (logo + title + neon line) is the first thing people see, also from
+   across the room on a TV, so it is big and sized by screen height. */
+/* The form needs a fixed amount of height, so the hero takes whatever is left:
+   --hb = screen height minus the form, footer and spacing (never below the floors). */
+.login { padding-top: max(clamp(6px, 1.2vh, 16px), var(--safe-t)); gap: clamp(8px, 1.6vh, 16px); }
+.brand { --hb: calc(100vh - 590px); position: relative; isolation: isolate; }
 .brand-lockup {
   width: auto;
-  height: clamp(34px, 12vh, 112px);
-  max-width: 80%;
-  margin: 0 auto clamp(4px, 1.4vh, 14px);
+  height: clamp(38px, calc(var(--hb) * .46), 190px);
+  max-width: 84%;
+  margin: 0 auto clamp(2px, .8vh, 10px);
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .35));
 }
 .brand h1 {
   display: block;                      /* was inline-flex for the old "A1" chip */
-  font-size: clamp(1.45rem, 5vh, 2.5rem);
+  font-size: clamp(1.7rem, min(calc(var(--hb) * .24), 13vw), 4.6rem);
+  line-height: 1.15;
+}
+/* the login column is only 460px wide on tablets, keep the title on one line */
+@media (min-width: 480px) and (max-width: 1599px) {
+  .brand h1 { font-size: clamp(1.7rem, min(calc(var(--hb) * .24), 3.6rem), 3.6rem); }
+}
+
+/* neon line under the title: the text is typed by app.js; a hidden "ghost"
+   copy keeps the width fixed so the centred line does not jump while typing */
+.tagline {
+  position: relative;
+  display: inline-block;
+  margin-top: clamp(0px, .6vh, 8px);
+  font: 700 clamp(1rem, min(calc(var(--hb) * .115), 6.4vw), 2.3rem)/1.5 var(--display);
+  color: var(--gold);
+  white-space: nowrap;
+}
+.tl-ghost { visibility: hidden; }
+.tl-live  { position: absolute; inset: 0; text-align: start; }
+/* the text cursor "|" (like in VS Code), same gold as the text */
+.tl-caret {
+  display: inline-block;
+  width: max(2px, .075em); height: 1.15em;
+  margin-inline-start: .14em;
+  vertical-align: -.2em;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+/* developer line: a tiny terminal ("$ ..." + block cursor). Colour is the
+   normal footer grey on purpose. */
+.foot .term {
+  position: relative;
+  display: inline-block;
+  font: 400 clamp(.78rem, 1.8vh, .95rem)/1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  text-align: left;
+}
+.term-ghost { visibility: hidden; }
+.term-live  { position: absolute; inset: 0; }
+.term-block {
+  display: inline-block;
+  width: .6em; height: 1.15em;
+  margin-left: .12em;
+  vertical-align: -.2em;
+  background: currentColor;
 }
 
 /* ---------- Login: landscape phones / tablets -> two columns ----------
@@ -52,11 +105,14 @@
   .login > .foot  { grid-area: foot; display: block; }  /* style.css hides .foot below 620px height */
   .login > .brand { grid-area: brand; align-self: center; }
   .brand-lockup {
-    width: min(100%, 420px);
+    width: min(100%, 460px);
     height: auto;
     max-width: 100%;
-    max-height: 40vh;
+    max-height: 38vh;
   }
+  .brand-lockup { height: auto; }
+  .brand h1 { font-size: clamp(1.9rem, 9vh, 3.6rem); }
+  .tagline  { font-size: clamp(1.05rem, 4.4vh, 2rem); }
 }
 
 /* ---------- Wheel hub: gold A1 mark ---------- */
@@ -97,7 +153,7 @@
 
 /* ---------- TV / large displays ---------- */
 @media (min-width: 1600px) and (min-height: 900px) {
-  .brand-lockup { height: clamp(112px, 14vh, 190px); }
+  .brand-lockup { height: clamp(140px, calc(var(--hb) * .4), 240px); }
   .result-brand { width: clamp(150px, 14vh, 220px); }
   .admin-logo   { height: 64px; }
 }
