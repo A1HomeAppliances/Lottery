@@ -14,7 +14,7 @@ from core.wheel import DEFAULT_POOCH_COLORS, DEFAULT_WHEEL_ITEMS
 
 SQLITE_MAGIC = b"SQLite format 3\x00"
 BACKUP_FORMAT = "a1-luckyspin-backup"
-BAD_FILE = "این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست."
+BAD_FILE = "این فایل، بکاپ برنامهٔ نیست."
 
 
 class LotteryDatabase:
@@ -131,10 +131,10 @@ class LotteryDatabase:
             tables = {r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "lottery" not in tables:
-                raise ValueError("این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست.")
+                raise ValueError("این فایل، بکاپ برنامهٔ نیست.")
             cols = {r[1] for r in conn.execute("PRAGMA table_info(lottery)")}
             if not {"factorID", "lottery_check", "prize"} <= cols:
-                raise ValueError("این فایل، بکاپ برنامهٔ گردونه شانس A1 نیست.")
+                raise ValueError("این فایل، بکاپ برنامهٔ نیست.")
             total, played = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(lottery_check = 1), 0) FROM lottery"
             ).fetchone()
