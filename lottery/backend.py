@@ -18,7 +18,7 @@ from pathlib import Path
 
 from core.config import POOCH
 from core.database import LotteryDatabase
-from core.utils import digits_only, normalize_phone
+from core.utils import clean_text, digits_only, normalize_phone
 from core.wheel import DEFAULT_LAYOUT, DEFAULT_POOCH_COLORS, build_arrangement
 from dbmanagement import dbconnect, queries
 from purchase.column import SECTIONS as PURCHASE_SECTIONS
@@ -31,6 +31,12 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 # admin_config key that stores the wheel order chosen in the admin panel.
 LAYOUT_KEY = "wheel_layout"
+
+GUARD_KEY = "login_guard"          # failed logins, survives app restarts
+MAX_ATTEMPTS = 5
+LOCK_SECONDS = 300
+SESSION_IDLE_SECONDS = 15 * 60
+HASH_ITERATIONS = 300_000
 
 
 def _fail(message):
@@ -50,9 +56,7 @@ class Backend:
         self.services = services if services is not None else default_services()
 
         # Admin Security Variables
-        self._admin_sessions = set()
-        self._login_attempts = {}
-        self._lockout_until = {}
+        self._admin_sessions = {}          # token -> last activity
 
         # Wheel cache — rebuilt on startup and after any admin change.
         self._wheel_cache = None
@@ -256,36 +260,59 @@ class Backend:
 
     # ---- Admin Security & Helpers ---------------------------------------
 
-    def _hash_password(self, password, salt=None):
-        if salt is None:
-            salt = secrets.token_bytes(16)
-        pwd_hash = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 100000)
-        return salt.hex() + ":" + pwd_hash.hex()
+    def _hash_password(self, password):
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, HASH_ITERATIONS)
+        return f"pbkdf2${HASH_ITERATIONS}${salt.hex()}${digest.hex()}"
 
     def _verify_password(self, password, stored):
-        salt_hex, hash_hex = stored.split(':')
-        salt = bytes.fromhex(salt_hex)
-        expected = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 100000)
-        return secrets.compare_digest(expected.hex(), hash_hex)
+        try:
+            if stored.startswith("pbkdf2$"):
+                _, rounds, salt_hex, hash_hex = stored.split("$")
+            else:                              # made by version 1.7.0 or older
+                rounds, (salt_hex, hash_hex) = 100000, stored.split(":")
+            digest = hashlib.pbkdf2_hmac(
+                'sha256', password.encode(), bytes.fromhex(salt_hex), int(rounds))
+        except (ValueError, OverflowError):
+            return False
+        return secrets.compare_digest(digest.hex(), hash_hex)
 
-    def _is_admin_locked(self, ip="local"):
-        if ip in self._lockout_until:
-            if time.time() < self._lockout_until[ip]:
-                return True
-            del self._lockout_until[ip]
-            self._login_attempts[ip] = 0
-        return False
+    def _guard(self):
+        try:
+            data = json.loads(self.db.get_admin_config(GUARD_KEY) or "{}")
+            return int(data.get("fails", 0)), float(data.get("until", 0))
+        except (ValueError, TypeError, AttributeError):
+            return 0, 0.0
 
-    def _record_failed_attempt(self, ip="local"):
-        self._login_attempts[ip] = self._login_attempts.get(ip, 0) + 1
-        if self._login_attempts[ip] >= 5:
-            self._lockout_until[ip] = time.time() + 300
+    def _set_guard(self, fails, until=0.0):
+        self.db.set_admin_config(
+            GUARD_KEY, json.dumps({"fails": fails, "until": until}))
+
+    def _is_admin_locked(self):
+        fails, until = self._guard()
+        if not until:
+            return False
+        left = until - time.time()
+        if 0 < left <= LOCK_SECONDS:
             return True
+        self._set_guard(0)         # expired, or the device clock was changed
         return False
+
+    def _record_failed_attempt(self):
+        fails = self._guard()[0] + 1
+        locked = fails >= MAX_ATTEMPTS
+        self._set_guard(fails, time.time() + LOCK_SECONDS if locked else 0.0)
+        return locked
 
     def _check_auth(self, p):
         token = p.get("token")
-        return token in self._admin_sessions
+        if not isinstance(token, str) or token not in self._admin_sessions:
+            return False
+        if time.monotonic() - self._admin_sessions[token] > SESSION_IDLE_SECONDS:
+            del self._admin_sessions[token]
+            return False
+        self._admin_sessions[token] = time.monotonic()
+        return True
 
     # ---- Shared validation helpers --------------------------------------
 
@@ -299,8 +326,8 @@ class Backend:
         return invoice, None
 
     def _validate_user_fields(self, p):
-        first = " ".join(str(p.get("first", "")).split())[:60]
-        last = " ".join(str(p.get("last", "")).split())[:60]
+        first = clean_text(p.get("first", ""))
+        last = clean_text(p.get("last", ""))
         phone_raw = str(p.get("phone", "")).strip()
 
         if not (first and last and phone_raw):
@@ -338,8 +365,9 @@ class Backend:
 
         played_at = p.get("played_at")
         if played:
-            if played_at:
-                played_at = str(played_at)[:30]
+            if played_at and re.fullmatch(
+                    r"\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?", str(played_at)):
+                played_at = str(played_at)
             elif existing_played_at:
                 played_at = existing_played_at
             else:
@@ -350,7 +378,7 @@ class Backend:
         return {"prize": prize, "played": played, "played_at": played_at}, None
 
     def _validate_wheel_item(self, p):
-        name = " ".join(str(p.get("name", "")).split())[:40]
+        name = clean_text(p.get("name", ""), 40)
         if not name:
             return None, _fail("نام جایزه را وارد کنید.")
         if name == POOCH:
@@ -390,6 +418,8 @@ class Backend:
         username = str(p.get("username", "")).strip()
         password = str(p.get("password", ""))
 
+        if len(username) > 40 or len(password) > 128:
+            return _fail("نام کاربری یا رمز عبور بیش از حد طولانی است.")
         if len(username) < 4 or len(password) < 8:
             return _fail("نام کاربری حداقل ۴ و رمز عبور حداقل ۸ کاراکتر باشد.")
 
@@ -411,10 +441,15 @@ class Backend:
         if not stored_user or not stored_pass:
             return _fail("پنل مدیریت هنوز راه‌اندازی نشده است.")
 
-        if username == stored_user and self._verify_password(password, stored_pass):
-            self._login_attempts["local"] = 0
+        # Check the password even for a wrong name (same response time).
+        password_ok = self._verify_password(password[:128], stored_pass)
+        name_ok = secrets.compare_digest(username.encode(), stored_user.encode())
+        if password_ok and name_ok:
+            self._set_guard(0)
+            if not stored_pass.startswith("pbkdf2$"):
+                self.db.set_admin_config("admin_pass", self._hash_password(password))
             token = secrets.token_hex(32)
-            self._admin_sessions.add(token)
+            self._admin_sessions = {token: time.monotonic()}
             return {"ok": True, "token": token}
 
         locked = self._record_failed_attempt()
@@ -424,8 +459,8 @@ class Backend:
 
     def rpc_admin_logout(self, p):
         token = p.get("token")
-        if token in self._admin_sessions:
-            self._admin_sessions.remove(token)
+        if isinstance(token, str):
+            self._admin_sessions.pop(token, None)
         return {"ok": True}
 
     def rpc_admin_dashboard(self, p):
@@ -568,6 +603,10 @@ class Backend:
         # The admin account also comes from the backup: sign everyone out.
         self._admin_sessions.clear()
         self._reload_wheel_cache()
+        try:
+            Path(path).unlink()        # don't leave customer data lying around
+        except OSError:
+            pass
         self.services.reset()
         log.info("Restored backup: %s", info)
         return {"ok": True, **info}
