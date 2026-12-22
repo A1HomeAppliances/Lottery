@@ -564,3 +564,5 @@ Made with ❤️ and a lot of spinning 🎡
 
 This is proprietary software created for A1 Home Appliances. All rights reserved.
 Contact the owner for permission to use or redistribute it.
+
+![banner](banner.png)
