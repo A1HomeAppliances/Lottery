@@ -62,7 +62,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 | 🗃️ **Tidier data** | Names are stored in one form (Persian ی/ک, no control or HTML characters), every record has `created_at`, lists show the newest activity first, and reads are indexed. |
 | ▶️ **Admin side tab** | The ⋮ menu is now an arrow tab in the screen corner that slides out **پنل مدیریت**. |
 
-> Data from 1.7.0 is migrated automatically on first launch. Make a backup before updating.
+> Data from 1.7.1 is migrated automatically on first launch. Make a backup before updating.
 > A backup made by 1.7.1 may not let you sign in on an older version (new password hash format).
 
 ---
@@ -516,10 +516,10 @@ Admin methods require a session `token` obtained from `admin_login`.
 | *Failed to extract private data* on launch | Free up storage, uninstall the old version, reinstall; build with `armeabi-v7a` for 32-bit systems |
 | Changes in the admin panel don't show on the wheel | Make sure you're running the latest version and the same database file (desktop vs. phone use different files) |
 | `database is locked` | Fixed in 1.5.5 – update `core/database.py` and `backend.py` |
-| Editing a customer who already played says "something went wrong" | Fixed in 1.6.9 – update `core/database.py` |
+| Editing a customer who already played says "something went wrong" | Fixed in 9 – update `core/database.py` |
 | Restore doesn't find the backup automatically | Android may hide files created by other apps. Pick the file in the screen that opens (it starts in Download) |
 | Restore says "this is not an A1 Lucky Spin backup" | The file is not a backup made by this app. Choose a file named `A1_LuckySpin_backup_…` |
-| The GitHub Release has no APK | Tag must be pushed (e.g. `v1.6.9` or `1.6.9`), workflow permissions must be *read and write*, and the release must be published, not a draft |
+| The GitHub Release has no APK | Tag must be pushed (e.g. `v1.7.1` or `1.7.1`), workflow permissions must be *read and write*, and the release must be published, not a draft |
 | Can't type in fields on Linux desktop (Kivy builds) | Disable the problematic mouse provider: `Config.set('input', 'mouse', 'mouse,disable_multitouch')` |
 | Allow a test invoice to be played again | `UPDATE lottery SET lottery_check = 0 WHERE factorID = <id>;` |
 
