@@ -7,7 +7,7 @@
 Customers enter their details and invoice number, spin a physics-based prize wheel,
 and see what they won — while the store manages everything from a built-in admin panel.
 
-![Version](https://img.shields.io/badge/version-1.7.0-E8B85A?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-1.7.1-E8B85A?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/android-WebView%20%2B%20Kivy-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Database](https://img.shields.io/badge/sqlite-local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
@@ -20,7 +20,7 @@ and see what they won — while the store manages everything from a built-in adm
 ## 📑 Table of Contents
 
 - [Overview](#-overview)
-- [What's New in 1.7.0](#-whats-new-in-1.7.0)
+- [What's New in 1.7.1](#-whats-new-in-171)
 - [Features](#-features)
 - [How It Works](#-how-it-works)
 - [Quick Start (Desktop)](#-quick-start-desktop)
@@ -54,17 +54,16 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
 
 ---
 
-## 🆕 What's New in 1.7.0
+## 🆕 What's New in 1.7.1
 
 | | Change |
 | --- | --- |
-| 💾 **JSON backups** | Backups are now a single readable `.json` file saved to the phone's **Download** folder. It holds customers, results, prizes, wheel layout and the admin account. Older `.db` backups can still be restored. |
-| 🔍 **Automatic restore** | **Restore** finds the newest `A1_LuckySpin_backup_*` file in Download by itself. If it can't see the file, the system file picker opens directly inside Download. |
-| ♻️ **Restore from the admin login screen** | After a reinstall you can restore right from the admin login screen. If an admin already exists, the current admin username and password are required first. |
-| 🐛 **Editing played customers fixed** | Editing a customer who had already played failed with a generic error. It now saves correctly. |
-| 📐 **Landscape layout** | The developer credit on the login screen is now visible in landscape mode too. |
-| 🔠 **Bigger login title** | The "Lucky Wheel" title under the logo is slightly larger and easier to see. |
-| 🚀 **Release workflow fixed** | The APK is now attached to the GitHub Release for tags with or without a `v` prefix (`v1.6.9` or `1.6.9`). |
+| 🛡️ **Security hardening** | WebView debugging off, `INTERNET` permission removed, Android cloud/adb backup off, stronger password hashing, idle logout, lockout that survives restarts, validated restores, desktop server limited to this computer. |
+| 🗃️ **Tidier data** | Names are stored in one form (Persian ی/ک, no control or HTML characters), every record has `created_at`, lists show the newest activity first, and reads are indexed. |
+| ▶️ **Admin side tab** | The ⋮ menu is now an arrow tab in the screen corner that slides out **پنل مدیریت**. |
+
+> Data from 1.7.0 is migrated automatically on first launch. Make a backup before updating.
+> A backup made by 1.7.1 may not let you sign in on an older version (new password hash format).
 
 ---
 
@@ -103,7 +102,7 @@ The interface is fully **Persian (RTL)** and designed for tablets and phones.
  │   Login    │ ──► │   Wheel    │ ──► │   Result   │
  │  (details) │     │   (spin)   │     │  (prize)   │
  └─────┬──────┘     └────────────┘     └─────┬──────┘
-       │ ⋮ menu                              │
+       │ side tab                            │
        ▼                                     ▼
  ┌────────────┐                        Play again with
  │   Admin    │                         new invoice
@@ -131,16 +130,16 @@ python3 main.py
 The app starts a local server and opens your browser at:
 
 ```
-http://0.0.0.0:8765/
+http://127.0.0.1:8765/
 ```
 
-> 💡 Use `http://127.0.0.1:8765/` in the browser if `0.0.0.0` doesn't open on your system.
+> 💡 The desktop server only accepts connections from this computer.
 > The database file `lottery.db` is created next to the project on first run.
 > On desktop, backups go to `~/Downloads` (or the folder in the `A1_BACKUP_DIR` environment variable).
 
 ### First launch checklist
 
-1. Tap the **⋮ menu** on the login screen and open **Admin**.
+1. Tap the **arrow tab** in the corner of the login screen, then **پنل مدیریت**.
 2. Create your admin username (4+ characters) and password (8+ characters).
 3. Review the prizes and the wheel layout.
 4. Go back and try a test spin with a sample invoice.
@@ -172,9 +171,9 @@ package.name = a1luckyspin
 package.domain = com.a1
 source.dir = .
 source.include_exts = py,png,jpg,ttf,html,css,js,svg,woff2,woff
-source.exclude_dirs = bin, .buildozer, __pycache__, .git
+source.exclude_dirs = bin, .buildozer, __pycache__, .git, backups, backup_tmp
 source.exclude_patterns = *.bak, *.log, lottery.db, *.db
-version = 1.6.9
+version = 1.7.1
 
 # --- Branding (EIVAN / A1) ---
 icon.filename = %(source.dir)s/assets/brand/icon.png
@@ -187,7 +186,8 @@ requirements = python3,kivy==2.3.0,pyjnius,android,sqlite3
 
 orientation = all
 fullscreen = 1
-android.permissions = INTERNET,READ_EXTERNAL_STORAGE
+android.permissions = READ_EXTERNAL_STORAGE
+android.allow_backup = False
 android.archs = arm64-v8a, armeabi-v7a
 
 android.api = 33
@@ -245,7 +245,7 @@ To publish a release:
 
 ## 🔐 Admin Panel Guide
 
-Open it from the **⋮ menu** on the login screen.
+Open it from the **arrow tab** in the corner of the login screen. It signs you out after 15 idle minutes.
 
 ### Dashboard
 Statistics (wins, played, pending, success rate), prize breakdown and the customer table with
@@ -399,6 +399,7 @@ SQLite file: `lottery.db` (desktop: next to the project · Android: app `user_da
 | `lottery_check` | INTEGER | `0` = not played, `1` = played |
 | `prize` | TEXT | Result (default: the *pooch* sentinel) |
 | `played_at` | TEXT | Local timestamp of the spin |
+| `created_at` | TEXT | Local timestamp of registration |
 
 ### `wheel_items` – prizes
 | Column | Type | Description |
@@ -493,14 +494,17 @@ Admin methods require a session `token` obtained from `admin_login`.
 
 ## 🛡️ Security
 
-- Admin passwords are hashed with **PBKDF2-HMAC-SHA256** (100,000 iterations, random salt).
-- Session tokens are random 256-bit values kept **in memory** only.
-- **5 failed logins** lock the admin login for **5 minutes**.
+- Admin passwords are hashed with **PBKDF2-HMAC-SHA256** (300,000 iterations, random salt). Older hashes are upgraded at the next login.
+- Session tokens are random 256-bit values kept **in memory**, expire after **15 idle minutes**, and only one is active at a time.
+- **5 failed logins** lock the admin login for **5 minutes**, even if the app is restarted.
 - Backup and restore need an admin session. The only exception is a fresh install with no admin yet.
-  If an admin exists, the login screen asks for the admin username and password before restoring.
-- Backup files contain customer data and the hashed admin password. Store them privately.
-- Input is validated and length-limited on the backend; SQL uses parameterized queries.
+- Restores are validated value by value; old `.db` files are only read, never copied over the live database.
+- Input is cleaned and length-limited; SQL uses parameterized queries.
+- WebView debugging is off and the app requests no `INTERNET` permission.
+- The desktop server listens on `127.0.0.1` only and rejects other hosts and origins.
 - Draws use `random.SystemRandom`.
+- **Backup files are not encrypted.** They contain customer names and phone numbers, so store them privately.
+- `buildozer android debug` produces a debuggable APK; anyone with USB debugging access to the device can read its data.
 
 ---
 
@@ -528,7 +532,7 @@ Admin methods require a session `token` obtained from `admin_login`.
 - Automatic backup detection depends on Android's storage rules. On newer Android versions it may only
   see files created by this app, in which case the file picker is used.
 - Admin sessions are kept in memory, so restarting the app signs the admin out.
-- The desktop preview server listens on all interfaces (`0.0.0.0`) – run it only on trusted networks.
+- The database and backup files are not encrypted.
 - Phone validation targets Iranian mobile numbers (`09XXXXXXXXX`).
 
 ---
