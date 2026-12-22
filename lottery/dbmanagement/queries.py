@@ -4,7 +4,8 @@ import sqlite3
 from contextlib import closing
 
 from core.config import POOCH
-from core.utils import digits_only
+from core.database import now
+from core.utils import clean_text, digits_only
 from .dbconnect import connect
 
 log = logging.getLogger("a1.queries")
@@ -95,7 +96,7 @@ def delete_section_users(section):
 
 
 def get_users_paginated(search="", page=1, per_page=10):
-    text = " ".join(str(search).split())
+    text = clean_text(search)
     digits = digits_only(text)
 
     clauses, args = [], []
@@ -122,10 +123,10 @@ def get_users_paginated(search="", page=1, per_page=10):
         rows = conn.execute(
             f"""
             SELECT factorID, first_name, last_name, phone,
-                   lottery_check, prize, played_at, purchase_section
+                   lottery_check, prize, played_at, purchase_section, created_at
             FROM lottery
             {where}
-            ORDER BY lottery_check DESC, COALESCE(played_at, '') DESC, factorID DESC
+            ORDER BY COALESCE(played_at, created_at) DESC, factorID DESC
             LIMIT ? OFFSET ?
             """,
             args + [per_page, (page - 1) * per_page],
@@ -144,11 +145,11 @@ def create_user(invoice_id, first_name, last_name, phone,
                 """
                 INSERT INTO lottery (factorID, username, first_name, last_name,
                                      phone, lottery_check, prize, played_at,
-                                     purchase_section)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     purchase_section, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (invoice_id, f"{first_name} {last_name}", first_name, last_name,
-                 phone, lottery_check, prize, played_at, purchase_section),
+                 phone, lottery_check, prize, played_at, purchase_section, now()),
             )
         return True
     except sqlite3.Error:
