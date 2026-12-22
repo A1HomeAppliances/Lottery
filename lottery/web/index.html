@@ -15,8 +15,6 @@
   <link rel="stylesheet" href="brand.css">
   <!-- Motion layer: entrance animations, neon focus, button effects (loaded last) -->
   <link rel="stylesheet" href="motion.css">
-  <!-- Motion layer: entrance animations, neon focus, button effects -->
-  <link rel="stylesheet" href="motion.css">
 </head>
 <body>
   <!-- Offline icon sprite (no external files) -->
@@ -42,13 +40,13 @@
     <section class="view" id="view-login" data-view="login">
       <div class="login">
         
-        <!-- 3-dot Menu -->
+        <!-- Side tab: slides out the admin button (ids are used by app.js) -->
         <div class="top-menu">
-          <button id="menuBtn" class="icon-btn" aria-label="منو">
-            <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+          <button id="menuBtn" class="side-tab" type="button" aria-label="منو">
+            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.5" fill="none" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
           <div id="dropdownMenu" class="dropdown-menu" hidden>
-            <button id="openAdminBtn">پنل مدیریت</button>
+            <button id="openAdminBtn" type="button">پنل مدیریت</button>
           </div>
         </div>
 
