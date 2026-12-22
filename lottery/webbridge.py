@@ -86,7 +86,8 @@ class WebBridge:
             return True
         self._read_url(view)
         match = _RPC.search(self._url or "")
-        if match and match.group(1) != self._last_id:
+        if (match and self._url.startswith("file://")
+                and match.group(1) != self._last_id):
             self._last_id = match.group(1)
             self._serve(int(match.group(1)), match.group(2))
         return True
@@ -117,6 +118,10 @@ class WebBridge:
         settings.setJavaScriptEnabled(True)
         settings.setDomStorageEnabled(True)
         settings.setAllowFileAccess(True)       # file:// pages
+        settings.setAllowContentAccess(False)
+        settings.setAllowFileAccessFromFileURLs(False)
+        settings.setAllowUniversalAccessFromFileURLs(False)
+        settings.setGeolocationEnabled(False)
         settings.setTextZoom(100)               # ignore system font scaling
         settings.setBuiltInZoomControls(False)
 
@@ -129,7 +134,7 @@ class WebBridge:
             view.setFitsSystemWindows(False)
         except Exception:
             pass
-        WebView.setWebContentsDebuggingEnabled(True)   # chrome://inspect
+        WebView.setWebContentsDebuggingEnabled(False)  # no chrome://inspect
 
         view.loadUrl(url)
         activity.addContentView(view, LayoutParams(-1, -1))
