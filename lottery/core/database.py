@@ -4,10 +4,12 @@
 
 import json
 import os
+import re
 import sqlite3
 import time
 
 from core.config import POOCH
+from core.utils import clean_text, digits_only
 from core.wheel import DEFAULT_POOCH_COLORS, DEFAULT_WHEEL_ITEMS
 
 
@@ -15,6 +17,21 @@ from core.wheel import DEFAULT_POOCH_COLORS, DEFAULT_WHEEL_ITEMS
 SQLITE_MAGIC = b"SQLite format 3\x00"
 BACKUP_FORMAT = "a1-luckyspin-backup"
 BAD_FILE = "این فایل، بکاپ برنامهٔ نیست."
+MAX_BACKUP_BYTES = 20 * 1024 * 1024
+SCHEMA_VERSION = 1
+CONFIG_KEYS = ("admin_user", "admin_pass", "wheel_layout")
+
+_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_DATE = re.compile(r"\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?")
+_PASS = re.compile(r"(pbkdf2\$[1-9]\d{4,5}\$[0-9a-f]{32}\$|[0-9a-f]{32}:)[0-9a-f]{64}")
+
+
+def now():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _date(value):
+    return value if isinstance(value, str) and _DATE.fullmatch(value) else None
 
 
 class LotteryDatabase:
@@ -25,6 +42,7 @@ class LotteryDatabase:
         "phone": "TEXT",
         "played_at": "TEXT",
         "purchase_section": "TEXT NOT NULL DEFAULT ''",
+        "created_at": "TEXT",
     }
 
     SCHEMA = """
@@ -37,7 +55,8 @@ class LotteryDatabase:
             lottery_check INTEGER NOT NULL DEFAULT 0,
             prize TEXT NOT NULL DEFAULT '%s',
             played_at TEXT,
-            purchase_section TEXT NOT NULL DEFAULT ''
+            purchase_section TEXT NOT NULL DEFAULT '',
+            created_at TEXT
         )
     """ % POOCH
 
@@ -62,6 +81,8 @@ class LotteryDatabase:
         # read/write at the same time without "database is locked".
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA busy_timeout=10000")
+        # A result must survive the tablet losing power.
+        self.connection.execute("PRAGMA synchronous=FULL")
 
         self._prepare()
 
@@ -85,7 +106,30 @@ class LotteryDatabase:
             self._rebuild_table()
 
         self._seed_wheel_items_if_empty()
+        self._organize()
         self.connection.commit()
+
+    def _organize(self):
+        """One-time cleanup of old rows, plus the indexes used for reading."""
+        run = self.connection.execute
+        if run("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            rows = run("SELECT factorID, first_name, last_name, username, "
+                       "played_at, created_at FROM lottery").fetchall()
+            for r in rows:
+                first = clean_text(r["first_name"])
+                last = clean_text(r["last_name"])
+                full = f"{first} {last}".strip() or clean_text(r["username"], 121)
+                run("UPDATE lottery SET first_name = ?, last_name = ?, "
+                    "username = ?, created_at = ? WHERE factorID = ?",
+                    (first, last, full,
+                     r["created_at"] or r["played_at"] or now(), r["factorID"]))
+            run(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        run("CREATE INDEX IF NOT EXISTS idx_lottery_recent "
+            "ON lottery (COALESCE(played_at, created_at) DESC, factorID DESC)")
+        run("CREATE INDEX IF NOT EXISTS idx_lottery_section "
+            "ON lottery (purchase_section)")
+        run("CREATE INDEX IF NOT EXISTS idx_lottery_prize "
+            "ON lottery (lottery_check, prize)")
 
     # --- Backup / restore -------------------------------------------------
 
@@ -107,6 +151,8 @@ class LotteryDatabase:
         Raises ValueError (Persian message) when it is not usable."""
         if not os.path.isfile(str(path)):
             raise ValueError("فایل انتخاب‌شده پیدا نشد.")
+        if os.path.getsize(str(path)) > MAX_BACKUP_BYTES:
+            raise ValueError("حجم فایل بکاپ بیش از حد مجاز است.")
         try:
             with open(str(path), "rb") as fh:
                 head = fh.read(len(SQLITE_MAGIC))
@@ -158,11 +204,12 @@ class LotteryDatabase:
             "format": BACKUP_FORMAT,
             "version": 1,
             "created": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "lottery": [dict(r) for r in run("SELECT * FROM lottery ORDER BY factorID")],
+            "lottery": [dict(r) for r in run("SELECT * FROM lottery ORDER BY created_at, factorID")],
             "wheel_items": [dict(r) for r in run(
                 "SELECT * FROM wheel_items ORDER BY sort_order, id")],
             "admin_config": {r["key"]: r["value"] for r in run(
-                "SELECT key, value FROM admin_config")},
+                "SELECT key, value FROM admin_config")
+                if r["key"] in CONFIG_KEYS},
         }
         part = str(dest_path) + ".part"
         with open(part, "w", encoding="utf-8") as fh:
@@ -181,47 +228,99 @@ class LotteryDatabase:
             raise ValueError(BAD_FILE)
         return data
 
-    def _restore_json(self, data):
+    @staticmethod
+    def _read_sqlite_backup(path):
+        """Read only the rows of an old .db backup. The file itself is never
+        copied over the live database (it could carry triggers or views)."""
+        src = sqlite3.connect(str(path))
+        src.row_factory = sqlite3.Row
+        try:
+            tables = {r[0] for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+            def rows(table):
+                if table not in tables:
+                    return []
+                return [dict(r) for r in src.execute(f"SELECT * FROM {table}")]
+
+            return {
+                "lottery": rows("lottery"),
+                "wheel_items": rows("wheel_items"),
+                "admin_config": {r["key"]: r["value"] for r in rows("admin_config")},
+            }
+        except (sqlite3.DatabaseError, KeyError):
+            raise ValueError("فایل بکاپ آسیب دیده است.")
+        finally:
+            src.close()
+
+    def _apply_backup(self, data):
+        """Validate every value, then replace all data (all or nothing)."""
         corrupt = ValueError("فایل بکاپ آسیب دیده است.")
         try:
             lottery = []
             for r in data["lottery"]:
+                factor = int(r["factorID"])
+                played = int(r.get("lottery_check") or 0)
+                if not 0 <= factor < 10 ** 18 or played not in (0, 1):
+                    raise corrupt
+                first = clean_text(r.get("first_name"))
+                last = clean_text(r.get("last_name"))
+                full = f"{first} {last}".strip() or clean_text(r.get("username"), 121)
+                played_at = _date(r.get("played_at"))
                 lottery.append((
-                    int(r["factorID"]), r.get("username"), r.get("first_name"),
-                    r.get("last_name"), r.get("phone"),
-                    int(r.get("lottery_check") or 0), r.get("prize") or POOCH,
-                    r.get("played_at"), r.get("purchase_section") or "",
+                    factor, full, first, last,
+                    digits_only(r.get("phone") or "")[:15], played,
+                    clean_text(r.get("prize"), 40) or POOCH, played_at,
+                    clean_text(r.get("purchase_section"), 40),
+                    _date(r.get("created_at")) or played_at or now(),
                 ))
+
             wheel = []
             for r in data.get("wheel_items") or []:
+                name = clean_text(r["name"], 40)
+                count = int(r.get("count") or 1)
+                colors = [r.get("color") or None, r.get("color2") or None]
+                if (not name or not 1 <= count <= 100
+                        or any(c and not _COLOR.fullmatch(str(c)) for c in colors)):
+                    raise corrupt
                 wheel.append((
-                    r.get("id"), r["name"], int(r.get("count") or 1),
-                    r.get("color"), r.get("color2"),
-                    int(r.get("is_pooch") or 0), int(r.get("sort_order") or 0),
+                    int(r["id"]) if r.get("id") is not None else None,
+                    name, count, *colors,
+                    int(name == POOCH), int(r.get("sort_order") or 0),
                 ))
-            config = [(str(k), v if v is None else str(v))
-                      for k, v in (data.get("admin_config") or {}).items()]
-        except (KeyError, TypeError, ValueError, AttributeError):
+
+            raw = data.get("admin_config") or {}
+            config = {k: str(raw[k]) for k in CONFIG_KEYS if raw.get(k) is not None}
+            if "admin_pass" in config and not _PASS.fullmatch(config["admin_pass"]):
+                raise corrupt
+            if "admin_user" in config:
+                config["admin_user"] = config["admin_user"].strip()[:40]
+            if "wheel_layout" in config:
+                layout = json.loads(config["wheel_layout"])
+                config["wheel_layout"] = json.dumps(
+                    [clean_text(n, 40) for n in layout], ensure_ascii=False)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             raise corrupt
 
         self.connection.commit()
         try:
-            with self.connection:          # all or nothing
+            with self.connection:
                 run = self.connection.execute
                 run("DELETE FROM lottery")
                 run("DELETE FROM wheel_items")
                 run("DELETE FROM admin_config")
                 self.connection.executemany(
-                    "INSERT OR REPLACE INTO lottery (factorID, username, first_name, "
+                    "INSERT INTO lottery (factorID, username, first_name, "
                     "last_name, phone, lottery_check, prize, played_at, "
-                    "purchase_section) VALUES (?,?,?,?,?,?,?,?,?)", lottery)
+                    "purchase_section, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    lottery)
                 self.connection.executemany(
-                    "INSERT OR REPLACE INTO wheel_items (id, name, count, color, "
+                    "INSERT INTO wheel_items (id, name, count, color, "
                     "color2, is_pooch, sort_order) VALUES (?,?,?,?,?,?,?)", wheel)
                 self.connection.executemany(
-                    "INSERT OR REPLACE INTO admin_config (key, value) VALUES (?,?)",
-                    config)
-        except sqlite3.Error:
+                    "INSERT INTO admin_config (key, value) VALUES (?,?)",
+                    list(config.items()))
+        except (sqlite3.Error, OverflowError):
             raise corrupt
 
     def restore_from(self, path):
@@ -230,26 +329,9 @@ class LotteryDatabase:
         info = self.inspect_backup(path)           # raises ValueError
         with open(str(path), "rb") as fh:
             is_sqlite = fh.read(len(SQLITE_MAGIC)) == SQLITE_MAGIC
-        if not is_sqlite:
-            self._restore_json(self._read_json_backup(path))
-            self._prepare()
-            return info
-        src = sqlite3.connect(str(path))
-        try:
-            self.connection.commit()
-            try:
-                src.backup(self.connection)
-            except sqlite3.OperationalError:
-                # A backup with a different page size can't be copied into a
-                # WAL database: leave WAL mode first, then retry once.
-                self.connection.execute("PRAGMA journal_mode=DELETE")
-                src.backup(self.connection)
-        finally:
-            src.close()
-        # The copy brought the backup's journal mode along; restore ours.
-        self.connection.execute("PRAGMA journal_mode=WAL")
-        self.connection.execute("PRAGMA busy_timeout=10000")
-        self._prepare()                            # migrate older backups
+        read = self._read_sqlite_backup if is_sqlite else self._read_json_backup
+        self._apply_backup(read(path))
+        self._prepare()
         return info
 
     def _add_missing_columns(self):
@@ -287,12 +369,12 @@ class LotteryDatabase:
                 """
                 INSERT INTO lottery_new
                     (factorID, username, first_name, last_name, phone,
-                     lottery_check, prize, played_at, purchase_section)
+                     lottery_check, prize, played_at, purchase_section, created_at)
                 SELECT factorID, username, first_name, last_name, phone,
                        COALESCE(lottery_check, 0),
                        COALESCE(prize, ?),
                        played_at,
-                       COALESCE(purchase_section, '')
+                       COALESCE(purchase_section, ''), created_at
                 FROM lottery
                 """,
                 (POOCH,),
@@ -329,11 +411,11 @@ class LotteryDatabase:
                     """
                     INSERT INTO lottery
                         (factorID, username, first_name, last_name,
-                         phone, lottery_check, prize, purchase_section)
-                    VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                         phone, lottery_check, prize, purchase_section, created_at)
+                    VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
                     """,
                     (factor_id, full_name, first_name, last_name, phone,
-                     POOCH, purchase_section),
+                     POOCH, purchase_section, now()),
                 )
             elif not row["phone"]:
                 self.connection.execute(
