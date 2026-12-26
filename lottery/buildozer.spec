@@ -7,7 +7,7 @@ source.include_exts = py,png,jpg,ttf,html,css,js,svg,woff2,woff
 source.exclude_dirs = bin, .buildozer, __pycache__, .git, backups, backup_tmp
 source.exclude_patterns = *.bak, *.log, lottery.db, *.db
 version = 1.7.2
-
+ 
 # --- Branding (EIVAN / A1) ---
 icon.filename = %(source.dir)s/assets/brand/icon.png
 icon.adaptive_foreground.filename = %(source.dir)s/assets/brand/icon-foreground.png
