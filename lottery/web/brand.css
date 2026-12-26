@@ -71,7 +71,7 @@
 .foot .term {
   position: relative;
   display: inline-block;
-  font: 400 clamp(.78rem, 1.8vh, .95rem)/1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  font: 400 clamp(.62rem, 1.4vh, .76rem)/1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   letter-spacing: .02em;
   white-space: nowrap;
   text-align: left;
