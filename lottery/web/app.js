@@ -62,7 +62,7 @@
   }
 
   /* =====================  views  ===================== */
-  var clearSparks = function () {};            // replaced by the sparks module below
+  var clearSparks = function () {};            // sparks removed: too heavy for the tablet
   var loginType = { start: function () {}, stop: function () {} };   // set by the typewriter below
   function show(name) {
     state.view = name;
@@ -155,7 +155,7 @@
   form.addEventListener("focusin", function (e) {
     if (e.target.tagName !== "INPUT") return;
     setTimeout(function () {
-      e.target.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+      e.target.scrollIntoView({ block: "center", behavior: "auto" });
     }, 320);
   });
 
@@ -2032,7 +2032,7 @@
 
   backBtn.addEventListener("click", function () { if (!state.busy) logout(); });
 
-  /* =====================  button ripple + field sparks  ===================== */
+  /* =====================  button ripple  ===================== */
   (function () {
     // Press ripple on every .btn
     document.addEventListener("pointerdown", function (e) {
@@ -2047,122 +2047,6 @@
       b.appendChild(sp);
       setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 650);
     }, true);
-
-    if (reduceMotion) return;
-
-    // Tiny gold sparks that run around the border of the focused field.
-    var cv = document.createElement("canvas");
-    cv.id = "sparks"; cv.setAttribute("aria-hidden", "true");
-    document.body.appendChild(cv);
-    var ctx = cv.getContext("2d"), W = 0, H = 0;
-    var target = null, parts = [], raf = 0, last = 0, lastBox = null, lastR = 12;
-    var FIELD = 'input:not([type=color]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea';
-
-    function size() {
-      var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth; H = window.innerHeight;
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    size();
-    window.addEventListener("resize", size);
-
-    function boxOf(t) { return (t.closest && t.closest(".input-group")) || t; }
-
-    // point on a rounded rectangle, walking clockwise from the top-left corner
-    function onBox(x, y, w, h, r, s) {
-      r = Math.max(1, Math.min(r, w / 2, h / 2));
-      var a = Math.PI * r / 2, top = w - 2 * r, side = h - 2 * r;
-      var total = 2 * top + 2 * side + 4 * a, ang, cx, cy;
-      s = ((s % total) + total) % total;
-      if (s < top) return { x: x + r + s, y: y, nx: 0, ny: -1 };
-      s -= top;
-      if (s < a) { ang = -Math.PI / 2 + s / r; cx = x + w - r; cy = y + r;
-        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
-      s -= a;
-      if (s < side) return { x: x + w, y: y + r + s, nx: 1, ny: 0 };
-      s -= side;
-      if (s < a) { ang = s / r; cx = x + w - r; cy = y + h - r;
-        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
-      s -= a;
-      if (s < top) return { x: x + w - r - s, y: y + h, nx: 0, ny: 1 };
-      s -= top;
-      if (s < a) { ang = Math.PI / 2 + s / r; cx = x + r; cy = y + h - r;
-        return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) }; }
-      s -= a;
-      if (s < side) return { x: x, y: y + h - r - s, nx: -1, ny: 0 };
-      s -= side;
-      ang = Math.PI + s / r; cx = x + r; cy = y + r;
-      return { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, nx: Math.cos(ang), ny: Math.sin(ang) };
-    }
-
-    function spawn(total) {
-      var fast = Math.random() < 0.35;
-      parts.push({
-        s: Math.random() * total,
-        v: (fast ? 90 : 38) * (0.6 + Math.random() * 0.8) * (Math.random() < 0.5 ? 1 : -1),
-        out: Math.random() * 2,                       // px away from the border
-        drift: fast ? 6 + Math.random() * 10 : 0.5 + Math.random() * 2,
-        size: 1 + Math.random() * 1.2,
-        age: 0, life: 0.9 + Math.random() * 1.5,
-        tw: Math.random() * 6.28
-      });
-    }
-
-    function frame(now) {
-      var dt = Math.min((now - (last || now)) / 1000, 0.05);
-      last = now;
-      ctx.clearRect(0, 0, W, H);
-
-      var box = null;
-      if (target && document.body.contains(target)) {
-        var rc = boxOf(target).getBoundingClientRect();
-        if (rc.width > 4 && rc.height > 4) {
-          box = { left: rc.left, top: rc.top, width: rc.width, height: rc.height };
-          lastR = parseFloat(getComputedStyle(boxOf(target)).borderTopLeftRadius) || 12;
-          lastBox = box;
-          var total = 2 * (rc.width + rc.height);
-          if (parts.length < 22 && Math.random() < dt * 18) spawn(total);
-        }
-      }
-      var draw = box || lastBox;
-
-      ctx.globalCompositeOperation = "lighter";
-      for (var i = parts.length - 1; i >= 0; i--) {
-        var p = parts[i];
-        p.age += dt * (box ? 1 : 2.5);               // fade out quickly after the field loses focus
-        if (p.age >= p.life || !draw) { parts.splice(i, 1); continue; }
-        p.s += p.v * dt; p.out += p.drift * dt;
-        var alpha = Math.sin(Math.PI * p.age / p.life) * (0.65 + 0.35 * Math.sin(p.tw + p.age * 18));
-        for (var tail = 0; tail < 4; tail++) {        // short comet tail
-          var q = onBox(draw.left, draw.top, draw.width, draw.height, lastR,
-                        p.s - (p.v < 0 ? -1 : 1) * tail * 3.2);
-          ctx.beginPath();
-          ctx.fillStyle = "rgba(244,209,138," + Math.max(0, alpha * (1 - tail / 4)).toFixed(3) + ")";
-          ctx.shadowColor = "rgba(232,184,90,.9)";
-          ctx.shadowBlur = 6;
-          ctx.arc(q.x + q.nx * p.out, q.y + q.ny * p.out, p.size * (1 - tail * 0.18), 0, 6.283);
-          ctx.fill();
-        }
-      }
-      ctx.shadowBlur = 0;
-      ctx.globalCompositeOperation = "source-over";
-
-      if (target || parts.length) raf = requestAnimationFrame(frame);
-      else { raf = 0; last = 0; lastBox = null; ctx.clearRect(0, 0, W, H); }
-    }
-
-    clearSparks = function () { target = null; parts.length = 0; };
-
-    document.addEventListener("focusin", function (e) {
-      var t = e.target;
-      if (!t.matches || !t.matches(FIELD)) return;
-      target = t;
-      if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
-    });
-    document.addEventListener("focusout", function (e) {
-      if (e.target === target) target = null;
-    });
   })();
 
   /* =====================  result  ===================== */

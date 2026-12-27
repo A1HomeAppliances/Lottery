@@ -48,9 +48,6 @@
 }
 @keyframes glowPulse { 50% { opacity: .65; } }
 
-/* old spark particles stay hidden */
-#sparks { display: none; }
-
 /* ---------- Purchase section: grey placeholder, white once chosen ---------- */
 #purchaseSection { transition: color .2s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease; }
 #purchaseSection:invalid { color: var(--muted-2); }
@@ -64,7 +61,6 @@
 .btn:not(:disabled):active { transform: scale(.985); }
 
 /* soft light sweep on the gold action buttons */
-#submit:not(:disabled)::after,
 #spin:not(:disabled)::after {
   content: "";
   position: absolute; inset: 0;
@@ -169,7 +165,6 @@
   #view-wheel:not([hidden]) .wheel-wrap .pointer,
   #view-wheel:not([hidden]) .hub,
   #spin:not(:disabled),
-  #submit:not(:disabled)::after,
   #spin:not(:disabled)::after,
   .field:focus-within::after, .input-group:focus-within::after { animation: none; }
   .tl-caret, .term-block { animation: none; }

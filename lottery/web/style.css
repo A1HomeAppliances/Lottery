@@ -63,7 +63,6 @@ body {
     radial-gradient(70% 55% at 0% 0%, var(--glow-purple), transparent 70%),
     radial-gradient(70% 55% at 100% 100%, var(--glow-gold), transparent 70%),
     var(--bg);
-  background-attachment: fixed;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none; user-select: none;
