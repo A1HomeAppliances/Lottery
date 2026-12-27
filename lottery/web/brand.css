@@ -32,7 +32,6 @@
   height: clamp(38px, calc(var(--hb) * .46), 190px);
   max-width: 84%;
   margin: 0 auto clamp(2px, .8vh, 10px);
-  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .35));
 }
 .brand h1 {
   display: block;                      /* was inline-flex for the old "A1" chip */
