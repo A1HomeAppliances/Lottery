@@ -1,6 +1,12 @@
 """Android entry point: a blank Kivy window whose only job is to host the WebView."""
 from pathlib import Path
 
+from kivy.config import Config
+
+# The Kivy surface is hidden behind the WebView: don't redraw it 60x a second.
+# (Must run before the Window is imported.)
+Config.set("graphics", "maxfps", "20")
+
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
